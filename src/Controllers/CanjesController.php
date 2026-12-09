@@ -8,6 +8,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
 use App\Domain\Exceptions\ForbiddenException;
@@ -59,7 +60,10 @@ final class CanjesController
         try {
             $r = $this->sp->callSingle('sp_canjes_confirmar', [$codigo, (int) ($user['usuario_id'] ?? 0), $comercio, $obs]);
         } catch (\Throwable) {
-            $r = $this->confirmarPdo($codigo, (int) ($user['usuario_id'] ?? 0), $comercio, $obs);
+            $crud = new SpCrudAdapter($this->sp);
+            $r = $crud->disponible()
+                ? $crud->confirmarCanje($codigo, (int) ($user['usuario_id'] ?? 0), $comercio, $obs)
+                : $this->confirmarPdo($codigo, (int) ($user['usuario_id'] ?? 0), $comercio, $obs);
         }
 
         $fila = $this->buscar($codigo, $comercio);
@@ -107,7 +111,10 @@ final class CanjesController
         } catch (\Throwable) {}
 
         if ($filas === null) {
-            $filas = self::listarPdo($comercioId, $usuarioId, $promocionId, $desde, $hasta, $pag['limite'], $pag['offset']);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarCanjes($comercioId, $usuarioId, $promocionId, $desde, $hasta, $pag['limite'], $pag['offset'])
+                : self::listarPdo($comercioId, $usuarioId, $promocionId, $desde, $hasta, $pag['limite'], $pag['offset']);
         }
 
         return Response::ok(array_map(self::canje(...), $filas), Formato::meta($filas, $pag));
@@ -343,7 +350,10 @@ final class CanjesController
         try {
             $fila = $this->sp->callSingle('sp_canjes_validar', [$codigo, $comercioId]);
         } catch (\Throwable) {
-            $fila = $this->buscarFallback($codigo, $comercioId);
+            $crud = new SpCrudAdapter($this->sp);
+            $fila = $crud->disponible()
+                ? $crud->validarCanje($codigo, $comercioId)
+                : $this->buscarFallback($codigo, $comercioId);
         }
 
         if ($fila === null) {

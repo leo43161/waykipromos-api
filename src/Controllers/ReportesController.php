@@ -9,6 +9,7 @@ use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\PromocionQuery;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ForbiddenException;
 use App\Domain\Exceptions\NotFoundException;
@@ -168,7 +169,10 @@ final class ReportesController
         try {
             return $this->sp->call('sp_canjes_listar', [$comercio, $usuarioId, $promocionId, $desde, $hasta, $limite, $offset]);
         } catch (\Throwable) {
-            return CanjesController::listarPdo($comercio, $usuarioId, $promocionId, $desde, $hasta, $limite, $offset);
+            $crud = new SpCrudAdapter($this->sp);
+            return $crud->disponible()
+                ? $crud->listarCanjes($comercio, $usuarioId, $promocionId, $desde, $hasta, $limite, $offset)
+                : CanjesController::listarPdo($comercio, $usuarioId, $promocionId, $desde, $hasta, $limite, $offset);
         }
     }
 
@@ -180,7 +184,10 @@ final class ReportesController
         try {
             return $this->sp->call('sp_promociones_gestion', [0, $comercio, $estado, 0, $q, self::TOPE_CSV, 0]);
         } catch (\Throwable) {
-            return PromocionesPanelController::listarPdo(0, $comercio, $estado, 0, $q, self::TOPE_CSV, 0);
+            $crud = new SpCrudAdapter($this->sp);
+            return $crud->disponible()
+                ? $crud->listarPromocionesPanel(0, $comercio, $estado, 0, $q, self::TOPE_CSV, 0)
+                : PromocionesPanelController::listarPdo(0, $comercio, $estado, 0, $q, self::TOPE_CSV, 0);
         }
     }
 
@@ -192,7 +199,10 @@ final class ReportesController
         try {
             return $this->sp->call('sp_visitantes_listar', [0, $q, 0, 0, 0, $desde, $hasta, self::TOPE_CSV, 0]);
         } catch (\Throwable) {
-            return VisitantesController::listarPdo(0, $q, 0, 0, 0, $desde, $hasta, self::TOPE_CSV, 0);
+            $crud = new SpCrudAdapter($this->sp);
+            return $crud->disponible()
+                ? $crud->listarVisitantes(0, $q, 0, 0, 0, $desde, $hasta, self::TOPE_CSV, 0)
+                : VisitantesController::listarPdo(0, $q, 0, 0, 0, $desde, $hasta, self::TOPE_CSV, 0);
         }
     }
 
@@ -204,7 +214,10 @@ final class ReportesController
         try {
             return $this->sp->call('sp_comercios_listar', [0, $q, '', 0, 0, self::TOPE_CSV, 0]);
         } catch (\Throwable) {
-            return ComerciosController::listarPdo(0, $q, '', 0, 0, self::TOPE_CSV, 0);
+            $crud = new SpCrudAdapter($this->sp);
+            return $crud->disponible()
+                ? $crud->listarComercios(0, $q, '', 0, 0, self::TOPE_CSV, 0)
+                : ComerciosController::listarPdo(0, $q, '', 0, 0, self::TOPE_CSV, 0);
         }
     }
 
@@ -290,6 +303,11 @@ final class ReportesController
         try {
             return $this->sp->call('sp_reportes', [$desde, $hasta, $comercioId, $categoriaId, $localidadId]);
         } catch (\Throwable) {}
+
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            return $crud->reportes($desde, $hasta, $comercioId, $categoriaId, $localidadId);
+        }
 
         try {
             $pdo = Database::getConnection();

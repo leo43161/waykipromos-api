@@ -71,10 +71,15 @@ final class Actividad
             $comercioNombre = null;
             if ($comId > 0) {
                 try {
-                    $stmtC = Database::getConnection()->prepare('SELECT nombre FROM comercios WHERE comercio_id = ? LIMIT 1');
-                    $stmtC->execute([$comId]);
-                    $n = $stmtC->fetchColumn();
-                    $comercioNombre = is_string($n) ? $n : null;
+                    if (SchemaInspector::hasProcedure('sp_comercios_obtener')) {
+                        $c = (new StoredProcedureCaller())->callSingle('sp_comercios_obtener', [$comId]);
+                        $comercioNombre = is_string($c['nombre'] ?? null) ? $c['nombre'] : null;
+                    } else {
+                        $stmtC = Database::getConnection()->prepare('SELECT nombre FROM comercios WHERE comercio_id = ? LIMIT 1');
+                        $stmtC->execute([$comId]);
+                        $n = $stmtC->fetchColumn();
+                        $comercioNombre = is_string($n) ? $n : null;
+                    }
                 } catch (\Throwable) {}
             }
 

@@ -8,6 +8,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\NotFoundException;
 use App\Support\Formato;
@@ -31,6 +32,13 @@ final class TuristaController
         } catch (\Throwable) {}
 
         if ($t === null) {
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $t = $crud->perfilTurista($turistaId);
+            }
+        }
+
+        if ($t === null && !(new SpCrudAdapter($this->sp))->disponible()) {
             try {
                 $pdo = Database::getConnection();
                 $tNotDel = SchemaInspector::notDeleted('turistas', '', $pdo);
@@ -104,6 +112,12 @@ final class TuristaController
             $this->sp->call('sp_turistas_anonimizar', [$turistaId]);
             return Response::ok(['mensaje' => 'Borramos tu cuenta y tus datos personales.']);
         } catch (\Throwable) {}
+
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            $crud->anonimizarTurista($turistaId);
+            return Response::ok(['mensaje' => 'Borramos tu cuenta y tus datos personales.']);
+        }
 
         $pdo = Database::getConnection();
         $cuNotDel = SchemaInspector::notDeleted('cupones', '', $pdo);

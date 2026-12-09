@@ -92,6 +92,9 @@ final class RoleMiddleware implements MiddlewareInterface
 
         try {
             $pdo = Database::getConnection();
+            if (SchemaInspector::hasProcedure('sp_turistas_obtener', $pdo)) {
+                return null;
+            }
             $hasBorrado = SchemaInspector::hasColumn('turistas', 'borrado', $pdo);
             $colBorrado = $hasBorrado ? 'borrado' : '0 AS borrado';
             $stmt = $pdo->prepare("SELECT turistas_id, activo, {$colBorrado} FROM turistas WHERE turistas_id = ? LIMIT 1");

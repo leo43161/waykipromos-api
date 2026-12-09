@@ -9,6 +9,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
@@ -82,6 +83,12 @@ final class ImagenesController
             return;
         } catch (\Throwable) {}
 
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            LocalStore::setPromocionImagen($promoId, $archivo);
+            return;
+        }
+
         $pdo = Database::getConnection();
         if (SchemaInspector::hasColumn('promociones', 'imagen_url', $pdo)) {
             $stmt = $pdo->prepare('UPDATE promociones SET imagen_url = ? WHERE promocion_id = ?');
@@ -97,6 +104,12 @@ final class ImagenesController
             $this->sp->call('sp_comercios_logo', [$comercioId, $archivo]);
             return;
         } catch (\Throwable) {}
+
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            LocalStore::setComercioLogo($comercioId, $archivo);
+            return;
+        }
 
         $pdo = Database::getConnection();
         if (SchemaInspector::hasColumn('comercios', 'logo_url', $pdo)) {
@@ -116,7 +129,10 @@ final class ImagenesController
         } catch (\Throwable) {}
 
         if ($fila === null) {
-            $filas = PromocionesPanelController::listarPdo($id, null, '', 0, '', 1, 0);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarPromocionesPanel($id, null, '', 0, '', 1, 0)
+                : PromocionesPanelController::listarPdo($id, null, '', 0, '', 1, 0);
             $fila = $filas[0] ?? null;
         }
 

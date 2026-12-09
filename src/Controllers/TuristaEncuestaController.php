@@ -8,6 +8,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Formato;
@@ -44,7 +45,8 @@ final class TuristaEncuestaController
         } catch (\Throwable) {}
 
         if (!$obtenidas) {
-            $opciones = $this->cargarOpcionesPdo();
+            $crud = new SpCrudAdapter($this->sp);
+            $opciones = $crud->disponible() ? $crud->encuestaOpciones() : $this->cargarOpcionesPdo();
         }
 
         // Fallback defensivo solo si no hay conexión a BD (por ejemplo en tests sin BD)
@@ -132,7 +134,12 @@ final class TuristaEncuestaController
         } catch (\Throwable) {}
 
         if (!$guardado) {
-            $this->guardarPdo($turistaId, $ids, $provincia ?: null, $pais ?: null);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $crud->guardarEncuesta($turistaId, $ids, $provincia ?: null, $pais ?: null);
+            } else {
+                $this->guardarPdo($turistaId, $ids, $provincia ?: null, $pais ?: null);
+            }
         }
 
         $fila = $this->buscarEncuestaTurista($turistaId);
@@ -225,6 +232,11 @@ final class TuristaEncuestaController
                 return $fila;
             }
         } catch (\Throwable) {}
+
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            return $crud->buscarEncuestaTurista($turistaId);
+        }
 
         try {
             $pdo = Database::getConnection();

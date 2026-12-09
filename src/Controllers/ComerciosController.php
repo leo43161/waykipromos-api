@@ -8,6 +8,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
@@ -45,7 +46,10 @@ final class ComerciosController
         } catch (\Throwable) {}
 
         if ($filas === null) {
-            $filas = self::listarPdo(0, $q, $estado, $catId, $locId, $pag['limite'], $pag['offset']);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarComercios(0, $q, $estado, $catId, $locId, $pag['limite'], $pag['offset'])
+                : self::listarPdo(0, $q, $estado, $catId, $locId, $pag['limite'], $pag['offset']);
         }
 
         return Response::ok(array_map(self::comercio(...), $filas), Formato::meta($filas, $pag));
@@ -62,7 +66,8 @@ final class ComerciosController
         $d = self::datos($request->getParsedBody(), null);
 
         $id = 0;
-        try {
+        $crud = new SpCrudAdapter($this->sp);
+        if (SchemaInspector::hasProcedure('sp_comercios_cambiar_estado')) {
             $id = (int) $this->sp->callWithOut('sp_comercios_crear', [
                 $d['nombre'],
                 $d['categoria_id'],
@@ -74,7 +79,9 @@ final class ComerciosController
                 null,
             ]);
             $this->sp->call('sp_comercios_cambiar_estado', [$id, 'AUTORIZADO', null]);
-        } catch (\Throwable) {
+        } elseif ($crud->disponible()) {
+            $id = $crud->crearComercio($d);
+        } else {
             $pdo = Database::getConnection();
             $ahora = date('Y-m-d H:i:s');
             $cols = [
@@ -172,22 +179,27 @@ final class ComerciosController
         try {
             $this->sp->call('sp_comercios_cambiar_estado', [$comercioId, $estado, $motivo]);
         } catch (\Throwable) {
-            $pdo = Database::getConnection();
-            $ahora = date('Y-m-d H:i:s');
-            $stmt = $pdo->prepare("
-                UPDATE comercios
-                SET estado_autorizacion = :e,
-                    observaciones_autorizacion = :o,
-                    autorizado_en = CASE WHEN :e2 = 'AUTORIZADO' THEN :ahora ELSE autorizado_en END
-                WHERE comercio_id = :id
-            ");
-            $stmt->execute([
-                'e'     => $estado,
-                'o'     => $motivo !== '' ? $motivo : null,
-                'e2'    => $estado,
-                'ahora' => $ahora,
-                'id'    => $comercioId,
-            ]);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $crud->cambiarEstadoComercio($actual, $estado, $motivo);
+            } else {
+                $pdo = Database::getConnection();
+                $ahora = date('Y-m-d H:i:s');
+                $stmt = $pdo->prepare("
+                    UPDATE comercios
+                    SET estado_autorizacion = :e,
+                        observaciones_autorizacion = :o,
+                        autorizado_en = CASE WHEN :e2 = 'AUTORIZADO' THEN :ahora ELSE autorizado_en END
+                    WHERE comercio_id = :id
+                ");
+                $stmt->execute([
+                    'e'     => $estado,
+                    'o'     => $motivo !== '' ? $motivo : null,
+                    'e2'    => $estado,
+                    'ahora' => $ahora,
+                    'id'    => $comercioId,
+                ]);
+            }
         }
 
         Actividad::registrar(
@@ -215,7 +227,10 @@ final class ComerciosController
                 }
             } catch (\Throwable) {}
         }
-        $filas = self::listarPdo($id, '', '', 0, 0, 1, 0);
+        $crud = new SpCrudAdapter($sp);
+        $filas = $crud->disponible()
+            ? $crud->listarComercios($id, '', '', 0, 0, 1, 0)
+            : self::listarPdo($id, '', '', 0, 0, 1, 0);
         return $filas[0] ?? null;
     }
 

@@ -33,6 +33,31 @@ final class LocalStore
         return dirname(__DIR__, 2) . '/storage';
     }
 
+    /**
+     * Ejecuta una operación crítica bajo un lock exclusivo en disco (para emisión/canje sin FOR UPDATE).
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
+    public static function withLock(string $name, callable $callback): mixed
+    {
+        $safe = preg_replace('/[^a-zA-Z0-9_-]/', '_', $name) ?: 'lock';
+        $path = self::baseDir() . '/locks/' . $safe . '.lock';
+        self::ensureDir(dirname($path));
+        $fp = @fopen($path, 'c+');
+        if ($fp === false) {
+            return $callback();
+        }
+        try {
+            flock($fp, LOCK_EX);
+            return $callback();
+        } finally {
+            flock($fp, LOCK_UN);
+            fclose($fp);
+        }
+    }
+
     // ---- Intentos de login --------------------------------------------------
 
     public static function registrarIntentoLogin(string $nombreu, string $ip, bool $exito): void

@@ -9,6 +9,7 @@ use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\PromocionQuery;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\NotFoundException;
 use App\Support\Formato;
@@ -45,7 +46,10 @@ final class CatalogoController
         } catch (\Throwable) {}
 
         if ($filas === null) {
-            $filas = $this->listarPdo($catId, $locId, $comId, $modId, $cirId, $q, $pag['limite'], $pag['offset']);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarCatalogo(0, $catId, $locId, $comId, $modId, $cirId, $q, $pag['limite'], $pag['offset'])
+                : $this->listarPdo($catId, $locId, $comId, $modId, $cirId, $q, $pag['limite'], $pag['offset']);
         }
 
         return Response::ok(array_map(Formato::promocion(...), $filas), Formato::meta($filas, $pag));
@@ -61,7 +65,13 @@ final class CatalogoController
         } catch (\Throwable) {}
 
         if ($fila === null) {
-            $fila = $this->fichaPdo($id);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $filas = $crud->listarCatalogo($id, 0, 0, 0, 0, 0, '', 1, 0);
+                $fila = $filas[0] ?? null;
+            } else {
+                $fila = $this->fichaPdo($id);
+            }
         }
 
         if ($fila === null) {

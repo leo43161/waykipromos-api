@@ -9,6 +9,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ForbiddenException;
 use App\Domain\Exceptions\InternalServerErrorException;
@@ -151,6 +152,11 @@ final class LoginController
             }
         } catch (\Throwable) {}
 
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            return $crud->obtenerSesionUsuario($usuarioId, $uBase);
+        }
+
         try {
             $pdo = Database::getConnection();
             $hasNombre = SchemaInspector::hasColumn('usuarios', 'nombre', $pdo);
@@ -220,6 +226,11 @@ final class LoginController
             LocalStore::registrarIntentoLogin($usuario, $ip, $exito);
             if ($exito && $usuarioId !== null && $usuarioId > 0) {
                 $ahora = date('Y-m-d H:i:s');
+                $crud = new SpCrudAdapter($this->sp);
+                if ($crud->disponible()) {
+                    LocalStore::setUsuarioMeta($usuarioId, ['ultimo_acceso' => $ahora]);
+                    return;
+                }
                 try {
                     $pdo = Database::getConnection();
                     if (SchemaInspector::hasColumn('usuarios', 'ultimo_acceso', $pdo)) {
@@ -243,6 +254,11 @@ final class LoginController
                 return $u;
             }
         } catch (\Throwable) {}
+
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            return $crud->buscarUsuarioPorIdentificador($identificador);
+        }
 
         try {
             $pdo = Database::getConnection();
@@ -276,6 +292,10 @@ final class LoginController
         if ($usuarioId <= 0) {
             return null;
         }
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            return $crud->obtenerUsuarioPorId($usuarioId);
+        }
         try {
             $pdo = Database::getConnection();
             $notDel = SchemaInspector::notDeleted('usuarios', '', $pdo);
@@ -293,6 +313,12 @@ final class LoginController
             $this->sp->call('sp_usuarios_cambiar_password', [$usuarioId, $hash]);
             return;
         } catch (\Throwable) {}
+
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            $crud->actualizarPasswordUsuario($usuarioId, $hash);
+            return;
+        }
 
         $pdo = Database::getConnection();
         $notDel = SchemaInspector::notDeleted('usuarios', '', $pdo);

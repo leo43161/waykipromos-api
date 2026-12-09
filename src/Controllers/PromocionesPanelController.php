@@ -9,6 +9,7 @@ use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\PromocionQuery;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
 use App\Domain\Exceptions\ValidationException;
@@ -58,7 +59,10 @@ final class PromocionesPanelController
         } catch (\Throwable) {}
 
         if ($filas === null) {
-            $filas = self::listarPdo(0, $comercioId, $estado, $catId, $q, $pag['limite'], $pag['offset']);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarPromocionesPanel(0, $comercioId, $estado, $catId, $q, $pag['limite'], $pag['offset'])
+                : self::listarPdo(0, $comercioId, $estado, $catId, $q, $pag['limite'], $pag['offset']);
         }
 
         return Response::ok(array_map(self::promocion(...), $filas), Formato::meta($filas, $pag));
@@ -357,7 +361,10 @@ final class PromocionesPanelController
         } catch (\Throwable) {}
 
         if ($fila === null) {
-            $filas = self::listarPdo($id, null, '', 0, '', 1, 0);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarPromocionesPanel($id, null, '', 0, '', 1, 0)
+                : self::listarPdo($id, null, '', 0, '', 1, 0);
             $fila = $filas[0] ?? null;
         }
 
@@ -389,13 +396,18 @@ final class PromocionesPanelController
         try {
             $this->sp->call('sp_promociones_cambiar_estado', [(int) $actual['promocion_id'], $estado]);
         } catch (\Throwable) {
-            $pdo = Database::getConnection();
-            $stmt = $pdo->prepare('UPDATE promociones SET estado = :e, activo = :a WHERE promocion_id = :id');
-            $stmt->execute([
-                'e'  => $estado,
-                'a'  => $estado === 'BAJA' ? 0 : 1,
-                'id' => (int) $actual['promocion_id'],
-            ]);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $crud->cambiarEstadoPromocion($actual, $estado);
+            } else {
+                $pdo = Database::getConnection();
+                $stmt = $pdo->prepare('UPDATE promociones SET estado = :e, activo = :a WHERE promocion_id = :id');
+                $stmt->execute([
+                    'e'  => $estado,
+                    'a'  => $estado === 'BAJA' ? 0 : 1,
+                    'id' => (int) $actual['promocion_id'],
+                ]);
+            }
         }
         $user = $request->getAttribute('user') ?? [];
 

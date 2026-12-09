@@ -9,6 +9,7 @@ use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\PromocionQuery;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
 use App\Domain\Exceptions\NotFoundException;
@@ -52,8 +53,10 @@ final class TuristaCuponesController
         } catch (ConflictException $e) {
             throw $e;
         } catch (\Throwable) {
-            // SP ausente: emitir en transacción PDO atómica
-            $r = $this->emitirPdo($turistaId, $promocionId);
+            $crud = new SpCrudAdapter($this->sp);
+            $r = $crud->disponible()
+                ? $crud->emitirCupon($turistaId, $promocionId)
+                : $this->emitirPdo($turistaId, $promocionId);
             $codigoEmitido = (string) ($r['codigo'] ?? '');
         }
 
@@ -76,7 +79,12 @@ final class TuristaCuponesController
         } catch (\Throwable) {}
 
         if ($cupon === null) {
-            $cupon = $this->buscarCuponPdo($turistaId, $codigoEmitido);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $cupon = $crud->cuponesDelTurista($turistaId, $codigoEmitido)[0] ?? null;
+            } else {
+                $cupon = $this->buscarCuponPdo($turistaId, $codigoEmitido);
+            }
         }
 
         if ($cupon === null) {
@@ -96,7 +104,10 @@ final class TuristaCuponesController
         } catch (\Throwable) {}
 
         if ($filas === null) {
-            $filas = $this->listarCuponesPdo($turistaId);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->cuponesDelTurista($turistaId, '')
+                : $this->listarCuponesPdo($turistaId);
         }
 
         return Response::ok(array_map(Formato::cupon(...), $filas));
@@ -113,7 +124,10 @@ final class TuristaCuponesController
         } catch (\Throwable) {}
 
         if ($fila === null) {
-            $fila = $this->buscarCuponPdo($turistaId, $codigo);
+            $crud = new SpCrudAdapter($this->sp);
+            $fila = $crud->disponible()
+                ? ($crud->cuponesDelTurista($turistaId, $codigo)[0] ?? null)
+                : $this->buscarCuponPdo($turistaId, $codigo);
         }
 
         if ($fila === null) {

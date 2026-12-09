@@ -8,6 +8,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\NotFoundException;
 use App\Support\Formato;
@@ -45,7 +46,10 @@ final class VisitantesController
         } catch (\Throwable) {}
 
         if ($filas === null) {
-            $filas = self::listarPdo(0, $q, $provId, $paisId, $edadId, $periodo[0], $periodo[1], $pag['limite'], $pag['offset']);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarVisitantes(0, $q, $provId, $paisId, $edadId, $periodo[0], $periodo[1], $pag['limite'], $pag['offset'])
+                : self::listarPdo(0, $q, $provId, $paisId, $edadId, $periodo[0], $periodo[1], $pag['limite'], $pag['offset']);
         }
 
         return Response::ok(array_map(self::visitante(...), $filas), Formato::meta($filas, $pag));
@@ -60,7 +64,10 @@ final class VisitantesController
         } catch (\Throwable) {}
 
         if ($fila === null) {
-            $filas = self::listarPdo($id, '', 0, 0, 0, null, null, 1, 0);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarVisitantes($id, '', 0, 0, 0, null, null, 1, 0)
+                : self::listarPdo($id, '', 0, 0, 0, null, null, 1, 0);
             $fila = $filas[0] ?? null;
         }
 

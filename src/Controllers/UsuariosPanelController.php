@@ -8,6 +8,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
 use App\Domain\Exceptions\ForbiddenException;
@@ -55,7 +56,10 @@ final class UsuariosPanelController
         } catch (\Throwable) {}
 
         if ($filas === null) {
-            $filas = $this->listarPdo(0, $comercioId, $rolFiltro, $estado, $q, $pag['limite'], $pag['offset']);
+            $crud = new SpCrudAdapter($this->sp);
+            $filas = $crud->disponible()
+                ? $crud->listarUsuarios(0, $comercioId, $rolFiltro, $estado, $q, $pag['limite'], $pag['offset'])
+                : $this->listarPdo(0, $comercioId, $rolFiltro, $estado, $q, $pag['limite'], $pag['offset']);
         }
 
         return Response::ok(array_map(self::usuario(...), $filas), Formato::meta($filas, $pag));
@@ -108,7 +112,10 @@ final class UsuariosPanelController
         } catch (ConflictException) {
             throw new ConflictException('Ese nombre de usuario ya existe. Probá con otro.', 'USUARIO_REPETIDO', ['usuario' => 'Ya existe']);
         } catch (\Throwable) {
-            $id = $this->crearPdo($usuario, $passwordHash, $nombre, $email, $telefono, $comercioId, $rol, $asignadoPor);
+            $crud = new SpCrudAdapter($this->sp);
+            $id = $crud->disponible()
+                ? $crud->crearUsuario($usuario, $passwordHash, $nombre, $email, $telefono, $comercioId, $rol, $asignadoPor)
+                : $this->crearPdo($usuario, $passwordHash, $nombre, $email, $telefono, $comercioId, $rol, $asignadoPor);
         }
 
         Actividad::registrar(
@@ -153,7 +160,12 @@ final class UsuariosPanelController
                 $asignadoPor ?? 0,
             ]);
         } catch (\Throwable) {
-            $this->editarPdo($targetId, $nombre, $email, $telefono, $rol, $asignadoPor);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $crud->editarUsuario($targetId, $nombre, $email, $telefono, $rol, $asignadoPor);
+            } else {
+                $this->editarPdo($targetId, $nombre, $email, $telefono, $rol, $asignadoPor);
+            }
         }
 
         Actividad::registrar(
@@ -182,13 +194,18 @@ final class UsuariosPanelController
         try {
             $this->sp->call('sp_usuarios_cambiar_estado', [$targetId, $estado]);
         } catch (\Throwable) {
-            $pdo = Database::getConnection();
-            $stmt = $pdo->prepare('UPDATE usuarios SET estado = :e, activo = :a WHERE usuario_id = :id');
-            $stmt->execute([
-                'e'  => $estado,
-                'a'  => $estado === 'ACTIVO' ? 1 : 0,
-                'id' => $targetId,
-            ]);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $crud->cambiarEstadoUsuario($targetId, $estado);
+            } else {
+                $pdo = Database::getConnection();
+                $stmt = $pdo->prepare('UPDATE usuarios SET estado = :e, activo = :a WHERE usuario_id = :id');
+                $stmt->execute([
+                    'e'  => $estado,
+                    'a'  => $estado === 'ACTIVO' ? 1 : 0,
+                    'id' => $targetId,
+                ]);
+            }
         }
 
         Actividad::registrar(
@@ -214,9 +231,14 @@ final class UsuariosPanelController
         try {
             $this->sp->call('sp_usuarios_cambiar_password', [$targetId, $hash]);
         } catch (\Throwable) {
-            $pdo = Database::getConnection();
-            $stmt = $pdo->prepare('UPDATE usuarios SET password_hash = :p WHERE usuario_id = :id');
-            $stmt->execute(['p' => $hash, 'id' => $targetId]);
+            $crud = new SpCrudAdapter($this->sp);
+            if ($crud->disponible()) {
+                $crud->actualizarPasswordUsuario($targetId, $hash);
+            } else {
+                $pdo = Database::getConnection();
+                $stmt = $pdo->prepare('UPDATE usuarios SET password_hash = :p WHERE usuario_id = :id');
+                $stmt->execute(['p' => $hash, 'id' => $targetId]);
+            }
         }
 
         Actividad::registrar(
@@ -517,7 +539,10 @@ final class UsuariosPanelController
             }
         } catch (\Throwable) {}
 
-        $filas = $this->listarPdo($id, null, '', '', '', 1, 0);
+        $crud = new SpCrudAdapter($this->sp);
+        $filas = $crud->disponible()
+            ? $crud->listarUsuarios($id, null, '', '', '', 1, 0)
+            : $this->listarPdo($id, null, '', '', '', 1, 0);
         return $filas[0] ?? null;
     }
 
