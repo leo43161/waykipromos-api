@@ -14,19 +14,21 @@ class CorsMiddleware implements MiddlewareInterface
 {
     public function process(Request $request, RequestHandlerInterface $handler): Response
     {
-        // Sin restricciones: refleja el origen entrante o permite wildcard
-        $origin = $request->getHeader('origin') ?? '*';
+        $requestOrigin = $request->getHeader('origin');
+        $allowedOrigin = self::resolveAllowedOrigin($requestOrigin);
 
         $headers = [
-            'Access-Control-Allow-Origin'  => $origin,
             'Access-Control-Allow-Methods' => 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD',
             'Access-Control-Allow-Headers' => '*',
             'Access-Control-Max-Age'       => '86400',
         ];
 
-        if ($origin !== '*') {
-            $headers['Access-Control-Allow-Credentials'] = 'true';
-            $headers['Vary'] = 'Origin';
+        if ($allowedOrigin !== null) {
+            $headers['Access-Control-Allow-Origin'] = $allowedOrigin;
+            if ($allowedOrigin !== '*') {
+                $headers['Access-Control-Allow-Credentials'] = 'true';
+                $headers['Vary'] = 'Origin';
+            }
         }
 
         if ($request->getMethod() === 'OPTIONS') {
@@ -39,5 +41,30 @@ class CorsMiddleware implements MiddlewareInterface
         }
 
         return $response;
+    }
+
+    /**
+     * Si `CORS_ALLOWED_ORIGINS` está configurado (lista separada por comas), solo habilita orígenes autorizados.
+     * Si no está configurado o es `*`, mantiene compatibilidad abierta para desarrollo/tests.
+     */
+    public static function resolveAllowedOrigin(?string $requestOrigin): ?string
+    {
+        $configured = trim((string) Env::get('CORS_ALLOWED_ORIGINS', ''));
+        if ($configured === '' || $configured === '*') {
+            return ($requestOrigin !== null && $requestOrigin !== '') ? $requestOrigin : '*';
+        }
+
+        if ($requestOrigin === null || $requestOrigin === '') {
+            return null;
+        }
+
+        $allowed = array_values(array_filter(array_map('trim', explode(',', $configured))));
+        foreach ($allowed as $entry) {
+            if ($entry === '*' || strcasecmp($entry, $requestOrigin) === 0) {
+                return $requestOrigin;
+            }
+        }
+
+        return null;
     }
 }

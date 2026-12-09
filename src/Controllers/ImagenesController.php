@@ -7,12 +7,15 @@ namespace App\Controllers;
 use App\Config\Env;
 use App\Core\Http\Request;
 use App\Core\Http\Response;
+use App\Database\Database;
+use App\Database\SchemaInspector;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
 use App\Support\Actividad;
 use App\Support\ApiException;
 use App\Support\Formato;
+use App\Support\LocalStore;
 
 final class ImagenesController
 {
@@ -28,8 +31,9 @@ final class ImagenesController
     public function subirPromocion(Request $request, array $params): Response
     {
         $promo = $this->promocion($request, (int) ($params['id'] ?? 0));
-        $archivo = $this->guardar($_FILES['imagen'] ?? null, 'promociones', (int) $promo['promocion_id']);
-        $this->sp->call('sp_promociones_imagen', [(int) $promo['promocion_id'], $archivo]);
+        $promoId = (int) $promo['promocion_id'];
+        $archivo = $this->guardar($_FILES['imagen'] ?? null, 'promociones', $promoId);
+        $this->guardarReferenciaPromocion($promoId, $archivo);
         $this->borrarArchivo($promo['imagen_url'] ?? null);
 
         $user = $request->getAttribute('user') ?? [];
@@ -39,7 +43,7 @@ final class ImagenesController
             sprintf('%s cambió la imagen de "%s"', $user['nombre'] ?? 'Usuario', $promo['titulo'] ?? ''),
             (int) $promo['comercio_id'],
             'promocion',
-            (int) $promo['promocion_id']
+            $promoId
         );
 
         return Response::ok(['imagen_url' => Formato::url($archivo)]);
@@ -48,7 +52,7 @@ final class ImagenesController
     public function borrarPromocion(Request $request, array $params): Response
     {
         $promo = $this->promocion($request, (int) ($params['id'] ?? 0));
-        $this->sp->call('sp_promociones_imagen', [(int) $promo['promocion_id'], null]);
+        $this->guardarReferenciaPromocion((int) $promo['promocion_id'], null);
         $this->borrarArchivo($promo['imagen_url'] ?? null);
         return Response::ok(['imagen_url' => null]);
     }
@@ -56,8 +60,9 @@ final class ImagenesController
     public function subirLogo(Request $request, array $params): Response
     {
         $comercio = $this->comercio($request, (int) ($params['id'] ?? 0));
-        $archivo = $this->guardar($_FILES['imagen'] ?? null, 'comercios', (int) $comercio['comercio_id']);
-        $this->sp->call('sp_comercios_logo', [(int) $comercio['comercio_id'], $archivo]);
+        $comercioId = (int) $comercio['comercio_id'];
+        $archivo = $this->guardar($_FILES['imagen'] ?? null, 'comercios', $comercioId);
+        $this->guardarReferenciaLogo($comercioId, $archivo);
         $this->borrarArchivo($comercio['logo_url'] ?? null);
         return Response::ok(['logo_url' => Formato::url($archivo)]);
     }
@@ -65,22 +70,63 @@ final class ImagenesController
     public function borrarLogo(Request $request, array $params): Response
     {
         $comercio = $this->comercio($request, (int) ($params['id'] ?? 0));
-        $this->sp->call('sp_comercios_logo', [(int) $comercio['comercio_id'], null]);
+        $this->guardarReferenciaLogo((int) $comercio['comercio_id'], null);
         $this->borrarArchivo($comercio['logo_url'] ?? null);
         return Response::ok(['logo_url' => null]);
+    }
+
+    private function guardarReferenciaPromocion(int $promoId, ?string $archivo): void
+    {
+        try {
+            $this->sp->call('sp_promociones_imagen', [$promoId, $archivo]);
+            return;
+        } catch (\Throwable) {}
+
+        $pdo = Database::getConnection();
+        if (SchemaInspector::hasColumn('promociones', 'imagen_url', $pdo)) {
+            $stmt = $pdo->prepare('UPDATE promociones SET imagen_url = ? WHERE promocion_id = ?');
+            $stmt->execute([$archivo, $promoId]);
+        } else {
+            LocalStore::setPromocionImagen($promoId, $archivo);
+        }
+    }
+
+    private function guardarReferenciaLogo(int $comercioId, ?string $archivo): void
+    {
+        try {
+            $this->sp->call('sp_comercios_logo', [$comercioId, $archivo]);
+            return;
+        } catch (\Throwable) {}
+
+        $pdo = Database::getConnection();
+        if (SchemaInspector::hasColumn('comercios', 'logo_url', $pdo)) {
+            $stmt = $pdo->prepare('UPDATE comercios SET logo_url = ? WHERE comercio_id = ?');
+            $stmt->execute([$archivo, $comercioId]);
+        } else {
+            LocalStore::setComercioLogo($comercioId, $archivo);
+        }
     }
 
     private function promocion(Request $request, int $id): array
     {
         $user = $request->getAttribute('user') ?? [];
-        $fila = $this->sp->callSingle('sp_promociones_gestion', [$id, 0, '', 0, '', 1, 0]);
+        $fila = null;
+        try {
+            $fila = $this->sp->callSingle('sp_promociones_gestion', [$id, 0, '', 0, '', 1, 0]);
+        } catch (\Throwable) {}
+
+        if ($fila === null) {
+            $filas = PromocionesPanelController::listarPdo($id, null, '', 0, '', 1, 0);
+            $fila = $filas[0] ?? null;
+        }
+
         return Acceso::delComercio($user, $fila, 'No existe esa promoción.');
     }
 
     private function comercio(Request $request, int $id): array
     {
         $user = $request->getAttribute('user') ?? [];
-        $fila = $this->sp->callSingle('sp_comercios_listar', [$id, '', '', 0, 0, 1, 0]);
+        $fila = ComerciosController::obtenerUnoPdo($id, $this->sp);
         return Acceso::delComercio($user, $fila, 'No existe ese comercio.');
     }
 

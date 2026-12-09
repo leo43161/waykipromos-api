@@ -9,6 +9,7 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Core\Middleware\MiddlewareInterface;
 use App\Core\Middleware\RequestHandlerInterface;
+use App\Domain\Exceptions\HttpException;
 use Throwable;
 
 class FileLoggerMiddleware implements MiddlewareInterface
@@ -29,7 +30,8 @@ class FileLoggerMiddleware implements MiddlewareInterface
             $response = $handler->handle($request);
             $statusCode = $response->getStatusCode();
         } catch (Throwable $e) {
-            $this->writeLog($request, 500, microtime(true) - $start);
+            $status = $e instanceof HttpException ? $e->getStatusCode() : 500;
+            $this->writeLog($request, $status, microtime(true) - $start);
             throw $e;
         }
 

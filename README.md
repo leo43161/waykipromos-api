@@ -108,6 +108,24 @@ api-waykipromo/
 | `POST` | `/api/v1/encuestas` | Público / Turista | Respuestas para el Observatorio Turístico |
 | `GET` | `/api/v1/admin/promociones/pendientes` | `admin_ente` | Cola de fiscalización institucional |
 | `POST` | `/api/v1/admin/promociones/:id/aprobar`| `admin_ente` | Publicación formal en cuponera |
+| `GET` | `/scanner` o `/validador` | Público / Mostrador | WebApp ligera de lectura QR y canje en mostrador |
+
+---
+
+## WebApp de Mostrador (Lector QR y Validación de Cupones)
+
+Se incluye una **WebApp autónoma (Single Page App / PWA-ready)**, sin dependencias de compilación ni frameworks pesados, pensada para que los comercios y empleados validen y canjeen cupones directamente desde cualquier smartphone, tablet o computadora:
+
+* **Rutas de Acceso**:
+  * Local: `http://localhost:3001/scanner/` o `http://localhost:3001/validador/`
+  * Producción: `https://tucumanturismo.gob.ar/waykipromo/scanner/`
+* **Características**:
+  * **Cámara en vivo**: Detección instantánea de QR con cámara trasera/frontal y botón de linterna.
+  * **Fallback por archivo / manual**: Permite subir captura de QR o ingresar código de 7 caracteres dictado por el turista.
+  * **Pre-validación en vivo (`POST /v1/panel/canjes/validar`)**: Visualiza descuento, condiciones, nombre del turista y estado.
+  * **Confirmación atómica (`POST /v1/panel/canjes`)**: Registro del canje con feedback de audio sintético (Web Audio API) y háptico.
+  * **Historial del día**: Pestaña para consultar canjes realizados durante el turno.
+  * **Configurador de API**: Permite alternar entre servidor local y remoto con un clic.
 
 ---
 

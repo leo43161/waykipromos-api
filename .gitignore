@@ -1,5 +1,8 @@
 /vendor
 /storage/cache
+/storage/data
+/storage/logs
+/storage/security
 .env
 app.log
 .phpunit.result.cache

@@ -28,12 +28,16 @@ class Database
 
             $dsn = "mysql:host={$host};port={$port};dbname={$db};charset=utf8mb4";
 
+            $mysqlInitCommandAttr = defined('Pdo\\Mysql::ATTR_INIT_COMMAND')
+                ? \Pdo\Mysql::ATTR_INIT_COMMAND
+                : PDO::MYSQL_ATTR_INIT_COMMAND;
+
             $options = [
                 PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES   => false,
                 PDO::ATTR_TIMEOUT            => 5,
-                PDO::MYSQL_ATTR_INIT_COMMAND => "SET time_zone = '-03:00'",
+                $mysqlInitCommandAttr        => "SET time_zone = '-03:00'",
             ];
 
             self::$instance = new PDO($dsn, $user, $pass, $options);

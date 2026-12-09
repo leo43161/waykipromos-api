@@ -32,6 +32,9 @@ class StoredProcedureCaller
     public function call(string $spName, array $params = []): array
     {
         $pdo = $this->getPdo();
+        if (!SchemaInspector::hasProcedure($spName, $pdo)) {
+            throw new \RuntimeException("Stored procedure {$spName} not available.");
+        }
         $placeholders = count($params) > 0 ? implode(', ', array_fill(0, count($params), '?')) : '';
         $query = "CALL {$spName}({$placeholders})";
 
@@ -60,6 +63,9 @@ class StoredProcedureCaller
     public function callWithOut(string $spName, array $inParams = [], string $outVar = '@p_id_generado'): int|string|null
     {
         $pdo = $this->getPdo();
+        if (!SchemaInspector::hasProcedure($spName, $pdo)) {
+            throw new \RuntimeException("Stored procedure {$spName} not available.");
+        }
         $inPlaceholders = count($inParams) > 0 ? implode(', ', array_fill(0, count($inParams), '?')) . ", {$outVar}" : $outVar;
         $callQuery = "CALL {$spName}({$inPlaceholders})";
 

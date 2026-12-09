@@ -23,7 +23,13 @@ final class Formato
 
     public static function url(?string $archivo): ?string
     {
-        return $archivo === null || $archivo === '' ? null : rtrim((string) Env::get('UPLOADS_URL', ''), '/') . '/' . $archivo;
+        if ($archivo === null || $archivo === '') {
+            return null;
+        }
+        if (str_starts_with($archivo, 'http://') || str_starts_with($archivo, 'https://')) {
+            return $archivo;
+        }
+        return rtrim((string) Env::get('UPLOADS_URL', ''), '/') . '/' . ltrim($archivo, '/');
     }
 
     public static function horario(?string $desde, ?string $hasta): ?array

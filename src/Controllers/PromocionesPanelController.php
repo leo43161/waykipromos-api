@@ -6,13 +6,16 @@ namespace App\Controllers;
 
 use App\Core\Http\Request;
 use App\Core\Http\Response;
+use App\Database\Database;
+use App\Database\PromocionQuery;
+use App\Database\SchemaInspector;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
-use App\Domain\Exceptions\NotFoundException;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
 use App\Support\Actividad;
 use App\Support\Formato;
+use App\Support\LocalStore;
 
 final class PromocionesPanelController
 {
@@ -40,8 +43,8 @@ final class PromocionesPanelController
         $estado = strtoupper((string) $request->getQueryParam('estado', ''));
         $catId = (int) $request->getQueryParam('categoria_id', 0);
         $q = mb_substr(trim((string) $request->getQueryParam('q', '')), 0, 100);
-        $filas = [];
 
+        $filas = null;
         try {
             $filas = $this->sp->call('sp_promociones_gestion', [
                 0,
@@ -52,17 +55,10 @@ final class PromocionesPanelController
                 $pag['limite'],
                 $pag['offset'],
             ]);
-        } catch (\Throwable) {
-            try {
-                // Fallback con sp_promociones_listar_gestion de los 124 SPs existentes
-                $filas = $this->sp->call('sp_promociones_listar_gestion', [
-                    $comercioId ?? 0,
-                    $catId,
-                    $estado,
-                ]);
-            } catch (\Throwable) {
-                $filas = [];
-            }
+        } catch (\Throwable) {}
+
+        if ($filas === null) {
+            $filas = self::listarPdo(0, $comercioId, $estado, $catId, $q, $pag['limite'], $pag['offset']);
         }
 
         return Response::ok(array_map(self::promocion(...), $filas), Formato::meta($filas, $pag));
@@ -81,39 +77,73 @@ final class PromocionesPanelController
         $comercioId = Acceso::comercio($user, $b['comercio_id'] ?? null)
             ?? throw new ValidationException('Elegí el comercio.', ['comercio_id' => 'Requerido']);
 
-        $comercio = null;
-        try {
-            $comercio = $this->sp->callSingle('sp_comercios_listar', [$comercioId, '', '', 0, 0, 1, 0]);
-        } catch (\Throwable) {
-            try {
-                $comercio = $this->sp->callSingle('sp_comercios_obtener', [$comercioId]);
-            } catch (\Throwable) {}
-        }
+        $comercio = ComerciosController::obtenerUnoPdo($comercioId, $this->sp);
         if ($comercio === null) {
             throw new ValidationException('Ese comercio no existe.', ['comercio_id' => 'Inválido']);
         }
 
         $d = $this->datos($b, null, $user);
+        $categoriaId = $d['categoria_id'] ?? (int) $comercio['categoria_id'];
+        $orden = $d['orden'] ?? 100;
+        $creadoPor = (int) ($user['usuario_id'] ?? 0);
 
-        $id = (int) $this->sp->callWithOut('sp_promociones_crear', [
-            $comercioId,
-            $d['titulo'],
-            $d['descripcion'],
-            $d['modalidad_id'],
-            $d['modalidad_personalizada'],
-            $d['fecha_desde'],
-            $d['fecha_hasta'],
-            $d['dias_validos'],
-            $d['hora_desde'],
-            $d['hora_hasta'],
-            $d['condiciones'],
-            $d['cupos_totales'],
-            $d['cupos_totales'],
-            (int) ($user['usuario_id'] ?? 0),
-            null, // circuito sale de la localidad del comercio
-            $d['categoria_id'] ?? (int) $comercio['categoria_id'],
-            $d['orden'] ?? 100,
-        ]);
+        $id = 0;
+        try {
+            $id = (int) $this->sp->callWithOut('sp_promociones_crear', [
+                $comercioId,
+                $d['titulo'],
+                $d['descripcion'],
+                $d['modalidad_id'],
+                $d['modalidad_personalizada'],
+                $d['fecha_desde'],
+                $d['fecha_hasta'],
+                $d['dias_validos'],
+                $d['hora_desde'],
+                $d['hora_hasta'],
+                $d['condiciones'],
+                $d['cupos_totales'],
+                $d['cupos_totales'],
+                $creadoPor,
+                null,
+                $categoriaId,
+                $orden,
+            ]);
+        } catch (\Throwable) {
+            $pdo = Database::getConnection();
+            $circuitoId = !SchemaInspector::isNullable('promociones', 'circuitosturisticos_id', $pdo)
+                ? ($comercio['circuito_id'] !== null ? (int) $comercio['circuito_id'] : null)
+                : null;
+
+            $cols = [
+                'comercio_id', 'categoria_id', 'circuitosturisticos_id', 'titulo', 'descripcion',
+                'modalidad_id', 'modalidad_personalizada', 'fecha_inicio', 'fecha_fin',
+                'dias_validos', 'hora_inicio', 'hora_fin', 'condiciones',
+                'stock_total', 'stock_disponible', 'estado', 'creado_por', 'activo',
+            ];
+            $vals = [
+                $comercioId, $categoriaId, $circuitoId, $d['titulo'], $d['descripcion'],
+                $d['modalidad_id'], $d['modalidad_personalizada'], $d['fecha_desde'], $d['fecha_hasta'],
+                $d['dias_validos'], $d['hora_desde'], $d['hora_hasta'], $d['condiciones'],
+                $d['cupos_totales'], $d['cupos_totales'], 'BORRADOR', $creadoPor, 1,
+            ];
+            if (SchemaInspector::hasColumn('promociones', 'orden', $pdo)) {
+                $cols[] = 'orden';
+                $vals[] = $orden;
+            }
+            if (SchemaInspector::hasColumn('promociones', 'borrado', $pdo)) {
+                $cols[] = 'borrado';
+                $vals[] = 0;
+            }
+
+            $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+            $stmt = $pdo->prepare('INSERT INTO promociones (' . implode(', ', $cols) . ") VALUES ({$placeholders})");
+            $stmt->execute($vals);
+            $id = (int) $pdo->lastInsertId();
+
+            if (!SchemaInspector::hasColumn('promociones', 'orden', $pdo)) {
+                LocalStore::setPromocionOrden($id, $orden);
+            }
+        }
 
         if (strtoupper((string) ($b['estado'] ?? 'BORRADOR')) === 'PUBLICADA') {
             $this->pasarA($request, $this->buscar($request, $id), 'PUBLICADA');
@@ -141,36 +171,65 @@ final class PromocionesPanelController
         }
 
         $d = $this->datos($request->getParsedBody(), $actual, $user);
+        $emitidos = (int) ($actual['emitidos'] ?? 0);
 
-        if ($d['cupos_totales'] < (int) ($actual['emitidos'] ?? 0)) {
+        if ($d['cupos_totales'] < $emitidos) {
             throw new ValidationException('No podés bajar los cupos por debajo de los ya entregados.', [
-                'cupos_totales' => 'Mínimo ' . ($actual['emitidos'] ?? 0),
+                'cupos_totales' => 'Mínimo ' . $emitidos,
             ]);
         }
 
-        $this->sp->call('sp_promociones_actualizar', [
-            (int) $actual['promocion_id'],
-            (int) $actual['comercio_id'],
-            $d['titulo'],
-            $d['descripcion'],
-            $d['modalidad_id'],
-            $d['modalidad_personalizada'],
-            $d['fecha_desde'],
-            $d['fecha_hasta'],
-            $d['dias_validos'],
-            $d['hora_desde'],
-            $d['hora_hasta'],
-            $d['condiciones'],
-            $d['cupos_totales'],
-            $d['cupos_totales'] - (int) ($actual['emitidos'] ?? 0),
-            $actual['estado'],
-            (int) $actual['creado_por'],
-            null,
-            $d['categoria_id'] ?? (int) $actual['categoria_id'],
-            1,
-            0,
-            $d['orden'] ?? (int) ($actual['orden'] ?? 100),
-        ]);
+        $promoId = (int) $actual['promocion_id'];
+        $categoriaId = $d['categoria_id'] ?? (int) $actual['categoria_id'];
+        $orden = $d['orden'] ?? (int) ($actual['orden'] ?? 100);
+        $stockDisponible = $d['cupos_totales'] - $emitidos;
+
+        try {
+            $this->sp->call('sp_promociones_actualizar', [
+                $promoId,
+                (int) $actual['comercio_id'],
+                $d['titulo'],
+                $d['descripcion'],
+                $d['modalidad_id'],
+                $d['modalidad_personalizada'],
+                $d['fecha_desde'],
+                $d['fecha_hasta'],
+                $d['dias_validos'],
+                $d['hora_desde'],
+                $d['hora_hasta'],
+                $d['condiciones'],
+                $d['cupos_totales'],
+                $stockDisponible,
+                $actual['estado'],
+                (int) $actual['creado_por'],
+                null,
+                $categoriaId,
+                1,
+                0,
+                $orden,
+            ]);
+        } catch (\Throwable) {
+            $pdo = Database::getConnection();
+            $sets = [
+                'titulo = ?', 'descripcion = ?', 'modalidad_id = ?', 'modalidad_personalizada = ?',
+                'fecha_inicio = ?', 'fecha_fin = ?', 'dias_validos = ?', 'hora_inicio = ?', 'hora_fin = ?',
+                'condiciones = ?', 'stock_total = ?', 'stock_disponible = ?', 'categoria_id = ?',
+            ];
+            $vals = [
+                $d['titulo'], $d['descripcion'], $d['modalidad_id'], $d['modalidad_personalizada'],
+                $d['fecha_desde'], $d['fecha_hasta'], $d['dias_validos'], $d['hora_desde'], $d['hora_hasta'],
+                $d['condiciones'], $d['cupos_totales'], $stockDisponible, $categoriaId,
+            ];
+            if (SchemaInspector::hasColumn('promociones', 'orden', $pdo)) {
+                $sets[] = 'orden = ?';
+                $vals[] = $orden;
+            } else {
+                LocalStore::setPromocionOrden($promoId, $orden);
+            }
+            $vals[] = $promoId;
+            $stmt = $pdo->prepare('UPDATE promociones SET ' . implode(', ', $sets) . ' WHERE promocion_id = ?');
+            $stmt->execute($vals);
+        }
 
         Actividad::registrar(
             $request,
@@ -178,10 +237,10 @@ final class PromocionesPanelController
             sprintf('%s editó "%s"', $user['nombre'] ?? 'Usuario', $d['titulo']),
             (int) $actual['comercio_id'],
             'promocion',
-            (int) $actual['promocion_id']
+            $promoId
         );
 
-        return Response::ok(self::promocion($this->buscar($request, (int) $actual['promocion_id'])));
+        return Response::ok(self::promocion($this->buscar($request, $promoId)));
     }
 
     public function cambiarEstado(Request $request, array $params): Response
@@ -192,17 +251,116 @@ final class PromocionesPanelController
         return Response::ok(self::promocion($this->buscar($request, (int) $actual['promocion_id'])));
     }
 
+    /**
+     * Consulta reutilizable para panel y exportación CSV.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function listarPdo(
+        int $promocionId,
+        ?int $comercioId,
+        string $estado,
+        int $categoriaId,
+        string $q,
+        int $limite,
+        int $offset
+    ): array {
+        try {
+            $pdo = Database::getConnection();
+        } catch (\Throwable) {
+            return [];
+        }
+
+        $pNotDel = SchemaInspector::notDeleted('promociones', 'p', $pdo);
+        $cuNotDel = SchemaInspector::notDeleted('cupones', 'cu', $pdo);
+        $hasNombreUsuario = SchemaInspector::hasColumn('usuarios', 'nombre', $pdo);
+        $colCreadorNombre = $hasNombreUsuario ? 'u.nombre' : 'NULL';
+
+        $joins = PromocionQuery::fromJoins() . ' LEFT JOIN usuarios u ON u.usuario_id = p.creado_por';
+        $where = [$pNotDel];
+        $params = [];
+
+        if ($promocionId > 0) {
+            $where[] = 'p.promocion_id = :pid';
+            $params['pid'] = $promocionId;
+        }
+        if ($comercioId !== null && $comercioId > 0) {
+            $where[] = 'p.comercio_id = :cid';
+            $params['cid'] = $comercioId;
+        }
+        if ($estado !== '') {
+            $where[] = 'p.estado = :estado';
+            $params['estado'] = $estado;
+        } elseif ($promocionId === 0) {
+            $where[] = "p.estado <> 'BAJA'";
+        }
+        if ($categoriaId > 0) {
+            $where[] = 'p.categoria_id = :cat';
+            $params['cat'] = $categoriaId;
+        }
+        if ($q !== '') {
+            $where[] = '(p.titulo LIKE :q1 OR c.nombre LIKE :q2 OR l.nombre LIKE :q3)';
+            $like = '%' . $q . '%';
+            $params['q1'] = $like;
+            $params['q2'] = $like;
+            $params['q3'] = $like;
+        }
+
+        $whereSql = implode(' AND ', $where);
+        $countStmt = $pdo->prepare("SELECT COUNT(*) {$joins} WHERE {$whereSql}");
+        $countStmt->execute($params);
+        $total = (int) $countStmt->fetchColumn();
+
+        if ($total === 0) {
+            return [];
+        }
+
+        $select = PromocionQuery::selectColumns($pdo);
+        $orderEstado = "CASE p.estado WHEN 'PUBLICADA' THEN 1 WHEN 'BORRADOR' THEN 2 WHEN 'PAUSADA' THEN 3 WHEN 'FINALIZADA' THEN 4 WHEN 'BAJA' THEN 5 ELSE 6 END";
+        $orderOrden = SchemaInspector::hasColumn('promociones', 'orden', $pdo) ? 'p.orden ASC,' : '';
+
+        $sql = "
+            SELECT {$select},
+                   {$colCreadorNombre} AS creado_por_nombre, u.nombreu AS creado_por_usuario,
+                   (SELECT COUNT(*) FROM cupones cu WHERE cu.promocion_id = p.promocion_id AND {$cuNotDel}) AS emitidos,
+                   (SELECT COUNT(*) FROM cupones cu WHERE cu.promocion_id = p.promocion_id AND {$cuNotDel} AND cu.estado = 'CANJEADO') AS canjeados
+            {$joins}
+            WHERE {$whereSql}
+            ORDER BY {$orderEstado}, {$orderOrden} p.fecha_fin DESC, p.promocion_id DESC
+            LIMIT {$limite} OFFSET {$offset}
+        ";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll() ?: [];
+
+        $metaUsuarios = !$hasNombreUsuario ? LocalStore::allUsuariosMeta() : [];
+        $result = [];
+        foreach ($rows as $row) {
+            $row = PromocionQuery::hydrate($row, $pdo);
+            $uid = (string) ($row['creado_por'] ?? '');
+            if (!$hasNombreUsuario && !empty($metaUsuarios[$uid]['nombre'])) {
+                $row['creado_por_nombre'] = $metaUsuarios[$uid]['nombre'];
+            }
+            $row['total'] = $total;
+            $result[] = $row;
+        }
+
+        return $result;
+    }
+
     private function buscar(Request $request, int $id): array
     {
         $user = $request->getAttribute('user') ?? [];
         $fila = null;
         try {
             $fila = $this->sp->callSingle('sp_promociones_gestion', [$id, 0, '', 0, '', 1, 0]);
-        } catch (\Throwable) {
-            try {
-                $fila = $this->sp->callSingle('sp_promociones_obtener', [$id]);
-            } catch (\Throwable) {}
+        } catch (\Throwable) {}
+
+        if ($fila === null) {
+            $filas = self::listarPdo($id, null, '', 0, '', 1, 0);
+            $fila = $filas[0] ?? null;
         }
+
         return Acceso::delComercio($user, $fila, 'No existe esa promoción.');
     }
 
@@ -231,10 +389,13 @@ final class PromocionesPanelController
         try {
             $this->sp->call('sp_promociones_cambiar_estado', [(int) $actual['promocion_id'], $estado]);
         } catch (\Throwable) {
-            try {
-                $stmt = \App\Database\Database::getConnection()->prepare("UPDATE promociones SET estado = :e WHERE promocion_id = :id");
-                $stmt->execute(['e' => $estado, 'id' => (int) $actual['promocion_id']]);
-            } catch (\Throwable) {}
+            $pdo = Database::getConnection();
+            $stmt = $pdo->prepare('UPDATE promociones SET estado = :e, activo = :a WHERE promocion_id = :id');
+            $stmt->execute([
+                'e'  => $estado,
+                'a'  => $estado === 'BAJA' ? 0 : 1,
+                'id' => (int) $actual['promocion_id'],
+            ]);
         }
         $user = $request->getAttribute('user') ?? [];
 
@@ -246,6 +407,29 @@ final class PromocionesPanelController
             'promocion',
             (int) $actual['promocion_id']
         );
+    }
+
+    private function buscarModalidad(int $modalidadId): ?array
+    {
+        if ($modalidadId <= 0) {
+            return null;
+        }
+        try {
+            $m = $this->sp->callSingle('sp_modalidades_descuento_obtener', [$modalidadId]);
+            if ($m !== null) {
+                return $m;
+            }
+        } catch (\Throwable) {}
+
+        try {
+            $pdo = Database::getConnection();
+            $notDel = SchemaInspector::notDeleted('modalidades_descuento', '', $pdo);
+            $stmt = $pdo->prepare("SELECT modalidad_id, nombre, tipo, valor FROM modalidades_descuento WHERE modalidad_id = ? AND activo = 1 AND {$notDel} LIMIT 1");
+            $stmt->execute([$modalidadId]);
+            return $stmt->fetch() ?: null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function datos(array $b, ?array $actual, array $user): array
@@ -278,7 +462,7 @@ final class PromocionesPanelController
             $err['condiciones'] = 'Hasta 2000 caracteres';
         }
 
-        $modalidad = $d['modalidad_id'] > 0 ? $this->sp->callSingle('sp_modalidades_descuento_obtener', [$d['modalidad_id']]) : null;
+        $modalidad = $this->buscarModalidad($d['modalidad_id']);
         if ($modalidad === null) {
             $err['modalidad_id'] = 'Elegí una modalidad';
         } elseif (($modalidad['tipo'] ?? '') === 'PERSONALIZADO' && $d['modalidad_personalizada'] === null) {
@@ -340,10 +524,10 @@ final class PromocionesPanelController
             'descripcion'             => $r['descripcion'] ?? null,
             'condiciones'             => $r['condiciones'] ?? null,
             'modalidad'               => [
-                'id'    => (int) ($r['modalidad_id'] ?? 0),
-                'nombre'=> $r['modalidad_nombre'] ?? '',
-                'tipo'  => $r['modalidad_tipo'] ?? '',
-                'valor' => ($r['modalidad_valor'] ?? null) === null ? null : (float) $r['modalidad_valor'],
+                'id'     => (int) ($r['modalidad_id'] ?? 0),
+                'nombre' => $r['modalidad_nombre'] ?? '',
+                'tipo'   => $r['modalidad_tipo'] ?? '',
+                'valor'  => ($r['modalidad_valor'] ?? null) === null ? null : (float) $r['modalidad_valor'],
             ],
             'modalidad_personalizada' => $r['modalidad_personalizada'] ?? null,
             'cupos_emitidos'          => (int) ($r['emitidos'] ?? 0),

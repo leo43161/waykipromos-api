@@ -64,7 +64,7 @@ class TuristaCicloVidaTest extends TestCase
 
     public function testAccesoSinAutenticacionResponde401TokenRequerido(): void
     {
-        foreach (['/api/v1/mis-cupones', '/api/v1/turista/cupones', '/api/v1/turista/perfil'] as $uri) {
+        foreach (['/api/v1/turista/encuesta', '/api/v1/turista/cupones', '/api/v1/turista/perfil'] as $uri) {
             $req = Request::create('GET', $uri);
             $res = $this->pipeline->handle($req);
 
@@ -78,7 +78,7 @@ class TuristaCicloVidaTest extends TestCase
     public function testSoloTuristasPuedenGuardarCupones(): void
     {
         $tokenEmpleado = $this->generarToken(5, 'empleado');
-        $req = Request::create('POST', '/api/v1/cupones', [], ['promocion_id' => 201], [
+        $req = Request::create('POST', '/api/v1/turista/cupones', [], ['promocion_id' => 201], [
             'authorization' => "Bearer {$tokenEmpleado}"
         ]);
 
@@ -87,7 +87,7 @@ class TuristaCicloVidaTest extends TestCase
 
         $body = json_decode($res->getBody(), true);
         $this->assertFalse($body['ok']);
-        $this->assertSame('SOLO_TURISTAS', $body['error']['codigo']);
+        $this->assertSame('ROL_NO_AUTORIZADO', $body['error']['codigo']);
     }
 
     public function testContratoEmisionCuponCumpleDirectivaEatt(): void
@@ -192,7 +192,7 @@ class TuristaCicloVidaTest extends TestCase
         $tokenTurista = $this->generarToken(2, 'turista');
 
         // Intento de validar
-        $reqVal = Request::create('POST', '/api/v1/canjes/validar', [], ['codigo' => 'WYK-CAL-1234'], [
+        $reqVal = Request::create('POST', '/api/v1/panel/canjes/validar', [], ['codigo' => 'W9BDSXB'], [
             'authorization' => "Bearer {$tokenTurista}"
         ]);
         $resVal = $this->pipeline->handle($reqVal);
@@ -201,7 +201,7 @@ class TuristaCicloVidaTest extends TestCase
         $this->assertSame('ROL_NO_AUTORIZADO', $bodyVal['error']['codigo']);
 
         // Intento de confirmar
-        $reqConf = Request::create('POST', '/api/v1/canjes/confirmar', [], ['codigo' => 'WYK-CAL-1234'], [
+        $reqConf = Request::create('POST', '/api/v1/panel/canjes', [], ['codigo' => 'W9BDSXB'], [
             'authorization' => "Bearer {$tokenTurista}"
         ]);
         $resConf = $this->pipeline->handle($reqConf);
@@ -210,25 +210,16 @@ class TuristaCicloVidaTest extends TestCase
         $this->assertSame('ROL_NO_AUTORIZADO', $bodyConf['error']['codigo']);
     }
 
-    public function testAliasPromocionesIdCanjearEmiteCupon(): void
+    public function testRutasLegacySinRolEstanDeshabilitadas(): void
     {
-        $mockSp = $this->createMock(StoredProcedureCaller::class);
-        $mockSp->method('call')->willReturn([]);
-        $mockSp->method('callSingle')->willReturn(null); // promo no encontrada
-        $this->container->set(CuponesController::class, new CuponesController($mockSp));
-
         $tokenTurista = $this->generarToken(2, 'turista');
 
-        $req = Request::create('POST', '/api/v1/promociones/999/canjear', [], [], [
-            'authorization' => "Bearer {$tokenTurista}"
-        ]);
-
-        $res = $this->pipeline->handle($req);
-
-        // Como el ID 999 no existe, responde 404 PROMOCION_NO_ENCONTRADA
-        // validando que la ruta está perfectamente mapeada e interceptada por JwtAuthMiddleware
-        $this->assertSame(404, $res->getStatusCode());
-        $body = json_decode($res->getBody(), true);
-        $this->assertSame('PROMOCION_NO_ENCONTRADA', $body['error']['codigo']);
+        foreach (['/api/v1/admin/promociones/1/aprobar', '/api/v1/admin/usuarios', '/api/v1/comercio/promociones', '/api/v1/promociones/999/canjear'] as $uri) {
+            $req = Request::create('POST', $uri, [], [], [
+                'authorization' => "Bearer {$tokenTurista}"
+            ]);
+            $res = $this->pipeline->handle($req);
+            $this->assertSame(404, $res->getStatusCode(), "Ruta legacy debe responder 404: {$uri}");
+        }
     }
 }

@@ -84,8 +84,8 @@ class RouterGroupTest extends TestCase
         $res2 = $this->pipeline->handle($req2);
         $this->assertContains($res2->getStatusCode(), [200, 503]);
 
-        // 2. Ruta protegida con JWT rechaza con 401 sin cabecera Authorization
-        $reqAuth = Request::create('GET', '/api/v1/mis-cupones');
+        // 2. Rutas protegidas del contrato rechazan con 401 sin cabecera Authorization
+        $reqAuth = Request::create('GET', '/api/v1/turista/cupones');
         $resAuth = $this->pipeline->handle($reqAuth);
         $this->assertSame(401, $resAuth->getStatusCode());
 
@@ -93,21 +93,19 @@ class RouterGroupTest extends TestCase
         $resAuth2 = $this->pipeline->handle($reqAuth2);
         $this->assertSame(401, $resAuth2->getStatusCode());
 
-        $reqComercio = Request::create('GET', '/api/v1/comercio/promociones');
-        $resComercio = $this->pipeline->handle($reqComercio);
-        $this->assertSame(401, $resComercio->getStatusCode());
+        $reqPanelPromos = Request::create('GET', '/api/v1/panel/promociones');
+        $resPanelPromos = $this->pipeline->handle($reqPanelPromos);
+        $this->assertSame(401, $resPanelPromos->getStatusCode());
 
-        $reqAdmin = Request::create('GET', '/api/v1/admin/promociones/pendientes');
-        $resAdmin = $this->pipeline->handle($reqAdmin);
-        $this->assertSame(401, $resAdmin->getStatusCode());
+        // 3. Rutas legacy sin control de rol fueron retiradas (404)
+        foreach (['/api/v1/mis-cupones', '/api/v1/comercio/promociones', '/api/v1/admin/promociones/pendientes', '/v1/admin/usuarios'] as $legacyUri) {
+            $resLegacy = $this->pipeline->handle(Request::create('GET', $legacyUri));
+            $this->assertSame(404, $resLegacy->getStatusCode(), "Ruta legacy debe estar retirada: {$legacyUri}");
+        }
 
-        // 3. Catálogos y promociones públicos según contrato
+        // 4. Catálogos y promociones públicos según contrato
         $reqCategorias = Request::create('GET', '/v1/categorias');
         $resCategorias = $this->pipeline->handle($reqCategorias);
         $this->assertSame(200, $resCategorias->getStatusCode());
-
-        $reqCupones = Request::create('GET', '/v1/turista/cupones');
-        $resCupones = $this->pipeline->handle($reqCupones);
-        $this->assertSame(401, $resCupones->getStatusCode());
     }
 }

@@ -7,8 +7,11 @@ namespace App\Controllers;
 use App\Config\Env;
 use App\Core\Http\Request;
 use App\Core\Http\Response;
+use App\Database\Database;
+use App\Database\SchemaInspector;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ForbiddenException;
+use App\Domain\Exceptions\InternalServerErrorException;
 use App\Domain\Exceptions\UnauthorizedException;
 use App\Domain\Exceptions\ValidationException;
 use App\Services\GoogleAuthService;
@@ -44,26 +47,52 @@ class AuthController
         $nombreCompleto = (string) ($googleProfile['name'] ?? trim($nombre . ' ' . $apellido));
         $fotoUrl   = (string) ($googleProfile['picture'] ?? '');
 
-        // 1. Buscar o crear turista en la base huakipromo
-        $turista = $this->sp->callSingle('sp_turistas_obtener_por_google_sub', [$googleSub]);
+        // 1. Buscar o crear turista en la base huakipromo (SP con fallback PDO directo)
+        $turista = null;
+        try {
+            $turista = $this->sp->callSingle('sp_turistas_obtener_por_google_sub', [$googleSub]);
+        } catch (\Throwable) {
+            $pdo = Database::getConnection();
+            $notDel = SchemaInspector::notDeleted('turistas', '', $pdo);
+            $stmt = $pdo->prepare("SELECT * FROM turistas WHERE google_sub = :sub AND {$notDel} LIMIT 1");
+            $stmt->execute(['sub' => $googleSub]);
+            $turista = $stmt->fetch() ?: null;
+        }
+
+        if ($turista !== null && (int) ($turista['activo'] ?? 1) !== 1) {
+            throw new ForbiddenException('Tu cuenta está suspendida. Escribinos si creés que es un error.', 'TURISTA_SUSPENDIDO');
+        }
 
         $ahora = date('Y-m-d H:i:s');
 
         if ($turista === null) {
-            // Alta de nuevo turista (sp_turistas_crear recibe 9 parámetros IN + 1 OUT)
-            $nuevoId = $this->sp->callWithOut('sp_turistas_crear', [
-                $googleSub,
-                $email,
-                1, // email_verified
-                $nombreCompleto,
-                $fotoUrl,
-                $nombre,
-                $apellido,
-                $ahora, // p_creado_en
-                $ahora, // p_ultimo_acceso
-            ]);
-
-            $turistaId = (int) $nuevoId;
+            try {
+                // Alta de nuevo turista (sp_turistas_crear recibe 9 parámetros IN + 1 OUT)
+                $nuevoId = $this->sp->callWithOut('sp_turistas_crear', [
+                    $googleSub,
+                    $email,
+                    1, // email_verified
+                    $nombreCompleto,
+                    $fotoUrl,
+                    $nombre,
+                    $apellido,
+                    $ahora, // p_creado_en
+                    $ahora, // p_ultimo_acceso
+                ]);
+                $turistaId = (int) $nuevoId;
+            } catch (\Throwable) {
+                $pdo = Database::getConnection();
+                $cols = ['google_sub', 'email', 'email_verified', 'nombre_completo', 'foto_url', 'nombre', 'apellido', 'creado_en', 'ultimo_acceso', 'activo'];
+                $vals = [$googleSub, $email, 1, $nombreCompleto, $fotoUrl, $nombre, $apellido, $ahora, $ahora, 1];
+                if (SchemaInspector::hasColumn('turistas', 'borrado', $pdo)) {
+                    $cols[] = 'borrado';
+                    $vals[] = 0;
+                }
+                $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+                $stmt = $pdo->prepare('INSERT INTO turistas (' . implode(', ', $cols) . ") VALUES ({$placeholders})");
+                $stmt->execute($vals);
+                $turistaId = (int) $pdo->lastInsertId();
+            }
         } else {
             $turistaId = (int) ($turista['turistas_id'] ?? $turista['id']);
 
@@ -82,15 +111,23 @@ class AuthController
                     1,      // p_activo
                     0,      // p_borrado
                 ]);
-            } catch (\Throwable $e) {
-                error_log('[AuthController] Advertencia al actualizar último acceso del turista: ' . $e->getMessage());
+            } catch (\Throwable) {
+                try {
+                    $pdo = Database::getConnection();
+                    $stmt = $pdo->prepare(
+                        'UPDATE turistas SET email = ?, email_verified = 1, nombre_completo = ?, foto_url = ?, nombre = ?, apellido = ?, ultimo_acceso = ? WHERE turistas_id = ?'
+                    );
+                    $stmt->execute([$email, $nombreCompleto, $fotoUrl, $nombre, $apellido, $ahora, $turistaId]);
+                } catch (\Throwable $e) {
+                    error_log('[AuthController] Advertencia al actualizar último acceso del turista: ' . $e->getMessage());
+                }
             }
         }
 
         // 2. Generar token JWT para la sesión del turista
         $secret = (string) Env::get('JWT_SECRET', '');
         if (strlen($secret) < 32) {
-            throw new \App\Domain\Exceptions\InternalErrorException('Configuración de seguridad JWT incompleta en el servidor.');
+            throw new InternalServerErrorException('Configuración de seguridad JWT incompleta en el servidor.');
         }
         $payload = [
             'sub'         => 'tur_' . $turistaId,
@@ -119,79 +156,11 @@ class AuthController
     }
 
     /**
-     * POST /api/v1/auth/login
-     * Autenticación con credenciales para personal comercial (empleado/encargado) y Ente de Turismo.
+     * POST /api/v1/auth/login (compatibilidad interna; la ruta oficial usa LoginController::ingresar)
      */
     public function emailLogin(Request $request): Response
     {
-        $body = $request->getParsedBody();
-        $email = trim((string) ($body['email'] ?? $body['nombreu'] ?? ''));
-        $password = (string) ($body['password'] ?? '');
-
-        if ($email === '' || $password === '') {
-            throw new ValidationException('Email y contraseña son obligatorios', [
-                'email' => $email === '' ? 'Requerido' : null,
-                'password' => $password === '' ? 'Requerido' : null,
-            ]);
-        }
-
-        // 1. Obtener usuario por email/nombreu
-        $usuario = $this->sp->callSingle('sp_usuarios_obtener_por_nombreu', [$email]);
-
-        if ($usuario === null) {
-            throw new UnauthorizedException('Credenciales inválidas', 'CREDENCIALES_INVALIDAS');
-        }
-
-        // 2. Verificar estado operativo
-        $estado = strtoupper((string) ($usuario['estado'] ?? ''));
-        if ($estado !== 'ACTIVO') {
-            throw new ForbiddenException("El usuario se encuentra en estado '{$estado}'. Contacte al administrador.", 'USUARIO_INACTIVO');
-        }
-
-        // 3. Verificar hash de contraseña
-        $passwordHash = (string) ($usuario['password_hash'] ?? '');
-        if ($passwordHash === '' || !password_verify($password, $passwordHash)) {
-            throw new UnauthorizedException('Credenciales inválidas', 'CREDENCIALES_INVALIDAS');
-        }
-
-        $usuarioId = (int) ($usuario['usuario_id'] ?? $usuario['id']);
-        $comercioId = isset($usuario['comercio_id']) ? (int) $usuario['comercio_id'] : null;
-
-        // 4. Obtener roles asignados
-        $roles = $this->sp->call('sp_usuario_roles_obtener_por_usuario', [$usuarioId]);
-        $rolNombre = 'empleado'; // Rol predeterminado
-        if (!empty($roles)) {
-            $rolNombre = (string) ($roles[0]['rol_nombre'] ?? $roles[0]['nombre'] ?? 'empleado');
-        }
-
-        // 5. Emitir JWT
-        $secret = (string) Env::get('JWT_SECRET', '');
-        if (strlen($secret) < 32) {
-            throw new \App\Domain\Exceptions\InternalErrorException('Configuración de seguridad JWT incompleta en el servidor.');
-        }
-        $payload = [
-            'sub'         => 'usr_' . $usuarioId,
-            'usuario_id'  => $usuarioId,
-            'email'       => $email,
-            'nombre'      => (string) ($usuario['nombre'] ?? $email),
-            'rol'         => $rolNombre,
-            'comercio_id' => $comercioId,
-            'iat'         => time(),
-            'exp'         => time() + (12 * 3600), // 12 horas según contrato
-        ];
-
-        $token = $this->jwt->encode($payload, $secret);
-
-        return Response::ok([
-            'token'   => $token,
-            'usuario' => [
-                'id'          => $usuarioId,
-                'email'       => $email,
-                'nombre'      => (string) ($usuario['nombre'] ?? $email),
-                'rol'         => $rolNombre,
-                'comercio_id' => $comercioId,
-            ],
-        ]);
+        return (new LoginController($this->sp, $this->jwt))->ingresar($request);
     }
 
     /**

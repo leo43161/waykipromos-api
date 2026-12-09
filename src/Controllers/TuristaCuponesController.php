@@ -7,12 +7,15 @@ namespace App\Controllers;
 use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
+use App\Database\PromocionQuery;
+use App\Database\SchemaInspector;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
 use App\Domain\Exceptions\NotFoundException;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Codigo;
 use App\Support\Formato;
+use PDOException;
 
 final class TuristaCuponesController
 {
@@ -33,39 +36,25 @@ final class TuristaCuponesController
         $r = null;
         $codigoEmitido = null;
 
-        for ($intento = 1; ; $intento++) {
-            $codigo = Codigo::nuevo();
-            try {
-                // 1. Intentar con sp_cupones_emitir
-                $r = $this->sp->callSingle('sp_cupones_emitir', [$turistaId, $promocionId, $codigo, hash('sha256', $codigo)]);
-                $codigoEmitido = (string) ($r['codigo'] ?? $codigo);
-                break;
-            } catch (\Throwable $e) {
-                // 2. Fallback a sp_cupones_crear (los 124 SPs existentes)
+        try {
+            for ($intento = 1; $intento <= 3; $intento++) {
+                $codigo = Codigo::nuevo();
                 try {
-                    $promo = $this->sp->callSingle('sp_promociones_obtener', [$promocionId]);
-                    if ($promo === null) {
-                        throw new NotFoundException('Esta promoción ya no está disponible.', 'PROMOCION_INEXISTENTE');
-                    }
-                    $venceEn = date('Y-m-d 23:59:59', strtotime((string) ($promo['fecha_fin'] ?? '+14 days')));
-                    $qrHash = hash('sha256', $codigo);
-                    
-                    $this->sp->callWithOut('sp_cupones_crear', [
-                        $codigo,
-                        $qrHash,
-                        $promocionId,
-                        $venceEn,
-                        $turistaId,
-                    ]);
-                    $r = ['resultado' => 'EMITIDO', 'codigo' => $codigo];
-                    $codigoEmitido = $codigo;
+                    $r = $this->sp->callSingle('sp_cupones_emitir', [$turistaId, $promocionId, $codigo, hash('sha256', $codigo)]);
+                    $codigoEmitido = (string) ($r['codigo'] ?? $codigo);
                     break;
-                } catch (\Throwable $ex) {
+                } catch (ConflictException $dup) {
                     if ($intento >= 3) {
-                        throw new ConflictException('No se pudo emitir el cupón en este momento.', 'ERROR_EMISION');
+                        throw $dup;
                     }
                 }
             }
+        } catch (ConflictException $e) {
+            throw $e;
+        } catch (\Throwable) {
+            // SP ausente: emitir en transacción PDO atómica
+            $r = $this->emitirPdo($turistaId, $promocionId);
+            $codigoEmitido = (string) ($r['codigo'] ?? '');
         }
 
         if ($r === null) {
@@ -73,7 +62,7 @@ final class TuristaCuponesController
         }
 
         match ($r['resultado'] ?? '') {
-            'EMITIDO', 'YA_LO_TENIA' => null,
+            'EMITIDO', 'YA_LO_TENIA'  => null,
             'ENCUESTA_PENDIENTE'      => throw new ConflictException('Antes de tu primer cupón, contanos de tu viaje.', 'ENCUESTA_PENDIENTE'),
             'PROMOCION_INEXISTENTE'   => throw new NotFoundException('Esta promoción ya no está disponible.', 'PROMOCION_INEXISTENTE'),
             'PROMOCION_NO_DISPONIBLE' => throw new ConflictException('Esta promoción no está disponible en este momento.', 'PROMOCION_NO_DISPONIBLE'),
@@ -84,8 +73,10 @@ final class TuristaCuponesController
         $cupon = null;
         try {
             $cupon = $this->sp->callSingle('sp_cupones_del_turista', [$turistaId, $codigoEmitido]);
-        } catch (\Throwable) {
-            $cupon = $this->buscarCupon($turistaId, $codigoEmitido);
+        } catch (\Throwable) {}
+
+        if ($cupon === null) {
+            $cupon = $this->buscarCuponPdo($turistaId, $codigoEmitido);
         }
 
         if ($cupon === null) {
@@ -98,12 +89,14 @@ final class TuristaCuponesController
     public function listar(Request $request): Response
     {
         $turistaId = (int) ($request->getAttribute('user')['turistas_id'] ?? 0);
-        $filas = [];
+        $filas = null;
 
         try {
             $filas = $this->sp->call('sp_cupones_del_turista', [$turistaId, '']);
-        } catch (\Throwable) {
-            $filas = $this->listarCuponesTurista($turistaId);
+        } catch (\Throwable) {}
+
+        if ($filas === null) {
+            $filas = $this->listarCuponesPdo($turistaId);
         }
 
         return Response::ok(array_map(Formato::cupon(...), $filas));
@@ -117,8 +110,10 @@ final class TuristaCuponesController
 
         try {
             $fila = $this->sp->callSingle('sp_cupones_del_turista', [$turistaId, $codigo]);
-        } catch (\Throwable) {
-            $fila = $this->buscarCupon($turistaId, $codigo);
+        } catch (\Throwable) {}
+
+        if ($fila === null) {
+            $fila = $this->buscarCuponPdo($turistaId, $codigo);
         }
 
         if ($fila === null) {
@@ -128,47 +123,174 @@ final class TuristaCuponesController
         return Response::ok(Formato::cupon($fila));
     }
 
-    private function buscarCupon(int $turistaId, string $codigo): ?array
+    /**
+     * Emisión atómica en PDO equivalente a `sp_cupones_emitir`.
+     *
+     * @return array{resultado: string, codigo: ?string}
+     */
+    private function emitirPdo(int $turistaId, int $promocionId): array
     {
+        $pdo = Database::getConnection();
+        $enNotDel = SchemaInspector::notDeleted('encuestas_turisticas', '', $pdo);
+        $pNotDel = SchemaInspector::notDeleted('promociones', 'p', $pdo);
+        $cuNotDel = SchemaInspector::notDeleted('cupones', '', $pdo);
+        $cNotDel = SchemaInspector::notDeleted('comercios', 'c', $pdo);
+        $forUpdate = SchemaInspector::isSqlite($pdo) ? '' : ' FOR UPDATE';
+
+        $stmtEnc = $pdo->prepare("SELECT 1 FROM encuestas_turisticas WHERE turistas_id = ? AND {$enNotDel} LIMIT 1");
+        $stmtEnc->execute([$turistaId]);
+        if ($stmtEnc->fetchColumn() === false) {
+            return ['resultado' => 'ENCUESTA_PENDIENTE', 'codigo' => null];
+        }
+
+        $pdo->beginTransaction();
         try {
-            $stmt = Database::getConnection()->prepare("
-                SELECT cu.cupon_id, cu.codigo, cu.emitido_en, cu.vence_en, cu.estado AS estado_cupon,
-                       p.promocion_id, p.titulo, p.descripcion, p.condiciones, p.imagen_url,
-                       p.fecha_inicio, p.fecha_fin, p.dias_validos, p.hora_inicio, p.hora_fin,
-                       c.comercio_id, c.nombre AS comercio_nombre, c.direccion AS comercio_direccion,
-                       c.telefono_contacto AS comercio_telefono, c.logo_url AS comercio_logo_url
-                FROM cupones cu
-                JOIN promociones p ON p.promocion_id = cu.promocion_id
-                JOIN comercios c   ON c.comercio_id = p.comercio_id
-                WHERE cu.turistas_id = :turista AND cu.codigo = :codigo AND cu.borrado = 0
-                LIMIT 1
+            $stmtPromo = $pdo->prepare("
+                SELECT p.promocion_id, p.estado, p.activo, p.stock_disponible, p.fecha_inicio, p.fecha_fin,
+                       c.estado_autorizacion AS comercio_estado, c.activo AS comercio_activo
+                FROM promociones p
+                JOIN comercios c ON c.comercio_id = p.comercio_id AND {$cNotDel}
+                WHERE p.promocion_id = ? AND {$pNotDel}
+                LIMIT 1{$forUpdate}
             ");
-            $stmt->execute(['turista' => $turistaId, 'codigo' => $codigo]);
-            return $stmt->fetch() ?: null;
-        } catch (\Throwable) {
-            return null;
+            $stmtPromo->execute([$promocionId]);
+            $promo = $stmtPromo->fetch() ?: null;
+
+            if ($promo === null) {
+                $pdo->rollBack();
+                return ['resultado' => 'PROMOCION_INEXISTENTE', 'codigo' => null];
+            }
+
+            $stmtEx = $pdo->prepare("SELECT codigo FROM cupones WHERE turistas_id = ? AND promocion_id = ? AND {$cuNotDel} LIMIT 1");
+            $stmtEx->execute([$turistaId, $promocionId]);
+            $existente = $stmtEx->fetchColumn();
+            if ($existente !== false && is_string($existente)) {
+                $pdo->commit();
+                return ['resultado' => 'YA_LO_TENIA', 'codigo' => $existente];
+            }
+
+            $hoy = date('Y-m-d');
+            $esPublica = ($promo['estado'] ?? '') === 'PUBLICADA'
+                && (int) ($promo['activo'] ?? 0) === 1
+                && ($promo['comercio_estado'] ?? '') === 'AUTORIZADO'
+                && (int) ($promo['comercio_activo'] ?? 0) === 1
+                && $hoy >= (string) $promo['fecha_inicio']
+                && $hoy <= (string) $promo['fecha_fin'];
+
+            if (!$esPublica) {
+                $pdo->rollBack();
+                return ['resultado' => 'PROMOCION_NO_DISPONIBLE', 'codigo' => null];
+            }
+
+            if ((int) ($promo['stock_disponible'] ?? 0) <= 0) {
+                $pdo->rollBack();
+                return ['resultado' => 'STOCK_AGOTADO', 'codigo' => null];
+            }
+
+            $venceEn = $promo['fecha_fin'] . ' 23:59:59';
+            $ahora = date('Y-m-d H:i:s');
+            $hasBorrado = SchemaInspector::hasColumn('cupones', 'borrado', $pdo);
+
+            $cols = ['codigo', 'qr_hash', 'promocion_id', 'turistas_id', 'emitido_en', 'vence_en', 'estado', 'activo'];
+            if ($hasBorrado) {
+                $cols[] = 'borrado';
+            }
+            $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+            $insertSql = 'INSERT INTO cupones (' . implode(', ', $cols) . ") VALUES ({$placeholders})";
+            $stmtIns = $pdo->prepare($insertSql);
+
+            $codigoEmitido = null;
+            for ($intento = 1; $intento <= 3; $intento++) {
+                $codigo = Codigo::nuevo();
+                $vals = [$codigo, hash('sha256', $codigo), $promocionId, $turistaId, $ahora, $venceEn, 'EMITIDO', 1];
+                if ($hasBorrado) {
+                    $vals[] = 0;
+                }
+                try {
+                    $stmtIns->execute($vals);
+                    $codigoEmitido = $codigo;
+                    break;
+                } catch (PDOException $e) {
+                    $errCode = (int) ($e->errorInfo[1] ?? 0);
+                    if ($errCode !== 1062 || $intento >= 3) {
+                        throw $e;
+                    }
+                }
+            }
+
+            $stmtStock = $pdo->prepare('UPDATE promociones SET stock_disponible = stock_disponible - 1 WHERE promocion_id = ?');
+            $stmtStock->execute([$promocionId]);
+
+            $pdo->commit();
+            return ['resultado' => 'EMITIDO', 'codigo' => $codigoEmitido];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
     }
 
-    private function listarCuponesTurista(int $turistaId): array
+    private function buscarCuponPdo(int $turistaId, string $codigo): ?array
+    {
+        $filas = $this->consultarCuponesPdo($turistaId, $codigo);
+        return $filas[0] ?? null;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function listarCuponesPdo(int $turistaId): array
+    {
+        return $this->consultarCuponesPdo($turistaId, '');
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function consultarCuponesPdo(int $turistaId, string $codigo): array
     {
         try {
-            $stmt = Database::getConnection()->prepare("
-                SELECT cu.cupon_id, cu.codigo, cu.emitido_en, cu.vence_en, cu.estado AS estado_cupon,
-                       p.promocion_id, p.titulo, p.descripcion, p.condiciones, p.imagen_url,
-                       p.fecha_inicio, p.fecha_fin, p.dias_validos, p.hora_inicio, p.hora_fin,
-                       c.comercio_id, c.nombre AS comercio_nombre, c.direccion AS comercio_direccion,
-                       c.telefono_contacto AS comercio_telefono, c.logo_url AS comercio_logo_url
-                FROM cupones cu
-                JOIN promociones p ON p.promocion_id = cu.promocion_id
-                JOIN comercios c   ON c.comercio_id = p.comercio_id
-                WHERE cu.turistas_id = :turista AND cu.borrado = 0
-                ORDER BY cu.vence_en, cu.emitido_en DESC
-            ");
-            $stmt->execute(['turista' => $turistaId]);
-            return $stmt->fetchAll() ?: [];
+            $pdo = Database::getConnection();
         } catch (\Throwable) {
             return [];
         }
+
+        $cuNotDel = SchemaInspector::notDeleted('cupones', 'cu', $pdo);
+        $caNotDel = SchemaInspector::notDeleted('canjes', 'ca', $pdo);
+        $pNotDel = SchemaInspector::notDeleted('promociones', 'p', $pdo);
+        $selectPromo = PromocionQuery::selectColumns($pdo);
+        $joinsPromo = PromocionQuery::fromJoins();
+        $ahora = date('Y-m-d H:i:s');
+
+        $sql = "
+            SELECT cu.cupon_id, cu.codigo, cu.emitido_en, cu.vence_en, ca.canjeado_en,
+                   CASE WHEN cu.estado = 'EMITIDO' AND cu.vence_en < :ahora1 THEN 'VENCIDO' ELSE cu.estado END AS estado_cupon,
+                   {$selectPromo}
+            FROM cupones cu
+            JOIN promociones p ON p.promocion_id = cu.promocion_id AND {$pNotDel}
+            JOIN comercios c ON c.comercio_id = p.comercio_id
+            JOIN localidades l ON l.localidad_id = c.localidad_id
+            JOIN categorias_comercio cat ON cat.categoria_id = p.categoria_id
+            JOIN modalidades_descuento m ON m.modalidad_id = p.modalidad_id
+            LEFT JOIN circuitosturisticos ct ON ct.circuitosturisticos_id = COALESCE(p.circuitosturisticos_id, l.circuitosturisticos_id)
+            LEFT JOIN canjes ca ON ca.cupon_id = cu.cupon_id AND {$caNotDel}
+            WHERE cu.turistas_id = :turista AND {$cuNotDel}
+        ";
+        $params = ['ahora1' => $ahora, 'turista' => $turistaId];
+
+        if ($codigo !== '') {
+            $sql .= ' AND cu.codigo = :codigo';
+            $params['codigo'] = $codigo;
+        }
+
+        $sql .= " ORDER BY (CASE WHEN cu.estado = 'EMITIDO' AND cu.vence_en >= :ahora2 THEN 1 ELSE 0 END) DESC, cu.vence_en ASC, cu.emitido_en DESC";
+        $params['ahora2'] = $ahora;
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll() ?: [];
+
+        return array_map(static fn (array $r): array => PromocionQuery::hydrate($r, $pdo), $rows);
     }
 }

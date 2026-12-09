@@ -6,11 +6,14 @@ namespace App\Controllers;
 
 use App\Core\Http\Request;
 use App\Core\Http\Response;
+use App\Database\Database;
+use App\Database\SchemaInspector;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
 use App\Support\Actividad;
 use App\Support\Formato;
+use App\Support\LocalStore;
 
 final class ComerciosController
 {
@@ -23,24 +26,28 @@ final class ComerciosController
     public function listar(Request $request): Response
     {
         $pag = Formato::paginacion($request, 100);
-        $filas = [];
+        $q = mb_substr(trim((string) $request->getQueryParam('q', '')), 0, 100);
+        $estado = strtoupper((string) $request->getQueryParam('estado', ''));
+        $catId = (int) $request->getQueryParam('categoria_id', 0);
+        $locId = (int) $request->getQueryParam('localidad_id', 0);
+
+        $filas = null;
         try {
             $filas = $this->sp->call('sp_comercios_listar', [
                 0,
-                mb_substr(trim((string) $request->getQueryParam('q', '')), 0, 100),
-                strtoupper((string) $request->getQueryParam('estado', '')),
-                (int) $request->getQueryParam('categoria_id', 0),
-                (int) $request->getQueryParam('localidad_id', 0),
+                $q,
+                $estado,
+                $catId,
+                $locId,
                 $pag['limite'],
                 $pag['offset'],
             ]);
-        } catch (\Throwable) {
-            try {
-                $filas = $this->sp->call('sp_comercios_obtener', [0]);
-            } catch (\Throwable) {
-                $filas = [];
-            }
+        } catch (\Throwable) {}
+
+        if ($filas === null) {
+            $filas = self::listarPdo(0, $q, $estado, $catId, $locId, $pag['limite'], $pag['offset']);
         }
+
         return Response::ok(array_map(self::comercio(...), $filas), Formato::meta($filas, $pag));
     }
 
@@ -54,18 +61,42 @@ final class ComerciosController
         $user = $request->getAttribute('user') ?? [];
         $d = self::datos($request->getParsedBody(), null);
 
-        $id = (int) $this->sp->callWithOut('sp_comercios_crear', [
-            $d['nombre'],
-            $d['categoria_id'],
-            $d['direccion'],
-            $d['localidad_id'],
-            $d['email_contacto'],
-            $d['telefono_contacto'],
-            null,
-            null,
-        ]);
+        $id = 0;
+        try {
+            $id = (int) $this->sp->callWithOut('sp_comercios_crear', [
+                $d['nombre'],
+                $d['categoria_id'],
+                $d['direccion'],
+                $d['localidad_id'],
+                $d['email_contacto'],
+                $d['telefono_contacto'],
+                null,
+                null,
+            ]);
+            $this->sp->call('sp_comercios_cambiar_estado', [$id, 'AUTORIZADO', null]);
+        } catch (\Throwable) {
+            $pdo = Database::getConnection();
+            $ahora = date('Y-m-d H:i:s');
+            $cols = [
+                'nombre', 'categoria_id', 'direccion', 'localidad_id',
+                'email_contacto', 'telefono_contacto', 'estado_autorizacion',
+                'autorizado_por', 'autorizado_en', 'activo',
+            ];
+            $vals = [
+                $d['nombre'], $d['categoria_id'], $d['direccion'], $d['localidad_id'],
+                $d['email_contacto'], $d['telefono_contacto'], 'AUTORIZADO',
+                (int) ($user['usuario_id'] ?? 0) ?: null, $ahora, 1,
+            ];
+            if (SchemaInspector::hasColumn('comercios', 'borrado', $pdo)) {
+                $cols[] = 'borrado';
+                $vals[] = 0;
+            }
+            $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+            $stmt = $pdo->prepare('INSERT INTO comercios (' . implode(', ', $cols) . ") VALUES ({$placeholders})");
+            $stmt->execute($vals);
+            $id = (int) $pdo->lastInsertId();
+        }
 
-        $this->sp->call('sp_comercios_cambiar_estado', [$id, 'AUTORIZADO', null]);
         Actividad::registrar($request, 'COMERCIO_CREADO', sprintf('%s dio de alta a %s', $user['nombre'] ?? 'Usuario', $d['nombre']), $id, 'comercio', $id);
 
         return Response::ok(self::comercio($this->buscar($request, $id)), null, 201);
@@ -82,32 +113,44 @@ final class ComerciosController
         }
 
         $d = self::datos($b, $actual);
+        $comercioId = (int) $actual['comercio_id'];
 
-        $this->sp->call('sp_comercios_actualizar', [
-            (int) $actual['comercio_id'],
-            $d['nombre'],
-            $d['categoria_id'],
-            $d['direccion'],
-            $d['localidad_id'],
-            $d['email_contacto'],
-            $d['telefono_contacto'],
-            $actual['estado_autorizacion'],
-            $actual['observaciones_autorizacion'],
-            $actual['autorizado_en'],
-            1,
-            0,
-        ]);
+        try {
+            $this->sp->call('sp_comercios_actualizar', [
+                $comercioId,
+                $d['nombre'],
+                $d['categoria_id'],
+                $d['direccion'],
+                $d['localidad_id'],
+                $d['email_contacto'],
+                $d['telefono_contacto'],
+                $actual['estado_autorizacion'],
+                $actual['observaciones_autorizacion'],
+                $actual['autorizado_en'],
+                1,
+                0,
+            ]);
+        } catch (\Throwable) {
+            $pdo = Database::getConnection();
+            $stmt = $pdo->prepare(
+                'UPDATE comercios SET nombre = ?, categoria_id = ?, direccion = ?, localidad_id = ?, email_contacto = ?, telefono_contacto = ? WHERE comercio_id = ?'
+            );
+            $stmt->execute([
+                $d['nombre'], $d['categoria_id'], $d['direccion'], $d['localidad_id'],
+                $d['email_contacto'], $d['telefono_contacto'], $comercioId,
+            ]);
+        }
 
         Actividad::registrar(
             $request,
             'COMERCIO_EDITADO',
             sprintf('%s editó %s', $user['nombre'] ?? 'Usuario', $d['nombre']),
-            (int) $actual['comercio_id'],
+            $comercioId,
             'comercio',
-            (int) $actual['comercio_id']
+            $comercioId
         );
 
-        return Response::ok(self::comercio($this->buscar($request, (int) $actual['comercio_id'])));
+        return Response::ok(self::comercio($this->buscar($request, $comercioId)));
     }
 
     public function cambiarEstado(Request $request, array $params): Response
@@ -125,38 +168,169 @@ final class ComerciosController
             throw new ValidationException('Contá por qué se suspende.', ['motivo' => 'Requerido al suspender']);
         }
 
+        $comercioId = (int) $actual['comercio_id'];
         try {
-            $this->sp->call('sp_comercios_cambiar_estado', [(int) $actual['comercio_id'], $estado, $motivo]);
+            $this->sp->call('sp_comercios_cambiar_estado', [$comercioId, $estado, $motivo]);
         } catch (\Throwable) {
-            try {
-                $stmt = \App\Database\Database::getConnection()->prepare("UPDATE comercios SET estado_autorizacion = :e, observaciones_autorizacion = :o WHERE comercio_id = :id");
-                $stmt->execute(['e' => $estado, 'o' => $motivo, 'id' => (int) $actual['comercio_id']]);
-            } catch (\Throwable) {}
+            $pdo = Database::getConnection();
+            $ahora = date('Y-m-d H:i:s');
+            $stmt = $pdo->prepare("
+                UPDATE comercios
+                SET estado_autorizacion = :e,
+                    observaciones_autorizacion = :o,
+                    autorizado_en = CASE WHEN :e2 = 'AUTORIZADO' THEN :ahora ELSE autorizado_en END
+                WHERE comercio_id = :id
+            ");
+            $stmt->execute([
+                'e'     => $estado,
+                'o'     => $motivo !== '' ? $motivo : null,
+                'e2'    => $estado,
+                'ahora' => $ahora,
+                'id'    => $comercioId,
+            ]);
         }
 
         Actividad::registrar(
             $request,
             'COMERCIO_ESTADO',
             sprintf('%s pasó %s a %s%s', $user['nombre'] ?? 'Usuario', $actual['nombre'], $estado, $motivo ? " ($motivo)" : ''),
-            (int) $actual['comercio_id'],
+            $comercioId,
             'comercio',
-            (int) $actual['comercio_id']
+            $comercioId
         );
 
-        return Response::ok(self::comercio($this->buscar($request, (int) $actual['comercio_id'])));
+        return Response::ok(self::comercio($this->buscar($request, $comercioId)));
+    }
+
+    public static function obtenerUnoPdo(int $id, ?StoredProcedureCaller $sp = null): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        if ($sp !== null) {
+            try {
+                $fila = $sp->callSingle('sp_comercios_listar', [$id, '', '', 0, 0, 1, 0]);
+                if ($fila !== null) {
+                    return $fila;
+                }
+            } catch (\Throwable) {}
+        }
+        $filas = self::listarPdo($id, '', '', 0, 0, 1, 0);
+        return $filas[0] ?? null;
+    }
+
+    /**
+     * Consulta reutilizable para panel, validaciones cruzadas y exportación CSV.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function listarPdo(
+        int $comercioId,
+        string $q,
+        string $estado,
+        int $categoriaId,
+        int $localidadId,
+        int $limite,
+        int $offset
+    ): array {
+        try {
+            $pdo = Database::getConnection();
+        } catch (\Throwable) {
+            return [];
+        }
+
+        $cNotDel = SchemaInspector::notDeleted('comercios', 'c', $pdo);
+        $pNotDel = SchemaInspector::notDeleted('promociones', 'p', $pdo);
+        $uNotDel = SchemaInspector::notDeleted('usuarios', 'u', $pdo);
+        $cuNotDel = SchemaInspector::notDeleted('cupones', 'cu', $pdo);
+        $hasLogo = SchemaInspector::hasColumn('comercios', 'logo_url', $pdo);
+        $colLogo = $hasLogo ? 'c.logo_url' : 'NULL AS logo_url';
+        $todaySql = SchemaInspector::isSqlite($pdo) ? "date('now', 'localtime')" : 'CURDATE()';
+
+        $joins = "
+            FROM comercios c
+            JOIN categorias_comercio cat ON cat.categoria_id = c.categoria_id
+            JOIN localidades l           ON l.localidad_id = c.localidad_id
+            LEFT JOIN circuitosturisticos ct ON ct.circuitosturisticos_id = l.circuitosturisticos_id
+        ";
+
+        $where = [$cNotDel];
+        $params = [];
+
+        if ($comercioId > 0) {
+            $where[] = 'c.comercio_id = :cid';
+            $params['cid'] = $comercioId;
+        }
+        if ($estado !== '') {
+            $where[] = 'c.estado_autorizacion = :estado';
+            $params['estado'] = $estado;
+        }
+        if ($categoriaId > 0) {
+            $where[] = 'c.categoria_id = :cat';
+            $params['cat'] = $categoriaId;
+        }
+        if ($localidadId > 0) {
+            $where[] = 'c.localidad_id = :loc';
+            $params['loc'] = $localidadId;
+        }
+        if ($q !== '') {
+            $where[] = '(c.nombre LIKE :q1 OR c.direccion LIKE :q2 OR l.nombre LIKE :q3 OR COALESCE(c.email_contacto, \'\') LIKE :q4)';
+            $like = '%' . $q . '%';
+            $params['q1'] = $like;
+            $params['q2'] = $like;
+            $params['q3'] = $like;
+            $params['q4'] = $like;
+        }
+
+        $whereSql = implode(' AND ', $where);
+        $countStmt = $pdo->prepare("SELECT COUNT(*) {$joins} WHERE {$whereSql}");
+        $countStmt->execute($params);
+        $total = (int) $countStmt->fetchColumn();
+
+        if ($total === 0) {
+            return [];
+        }
+
+        $sql = "
+            SELECT c.comercio_id, c.nombre, c.direccion, c.email_contacto, c.telefono_contacto, {$colLogo},
+                   c.estado_autorizacion, c.observaciones_autorizacion, c.autorizado_en, c.creado_en,
+                   cat.categoria_id, cat.nombre AS categoria_nombre,
+                   l.localidad_id, l.nombre AS localidad_nombre,
+                   ct.circuitosturisticos_id AS circuito_id, ct.nombre AS circuito_nombre,
+                   (SELECT COUNT(*) FROM promociones p
+                    WHERE p.comercio_id = c.comercio_id AND {$pNotDel} AND p.estado = 'PUBLICADA'
+                      AND p.activo = 1 AND c.estado_autorizacion = 'AUTORIZADO' AND c.activo = 1
+                      AND {$todaySql} BETWEEN p.fecha_inicio AND p.fecha_fin) AS promociones_publicadas,
+                   (SELECT COUNT(*) FROM usuarios u
+                    WHERE u.comercio_id = c.comercio_id AND {$uNotDel} AND u.estado = 'ACTIVO') AS usuarios_activos,
+                   (SELECT COUNT(*) FROM cupones cu JOIN promociones p ON p.promocion_id = cu.promocion_id
+                    WHERE p.comercio_id = c.comercio_id AND {$cuNotDel}) AS cupones_emitidos,
+                   (SELECT COUNT(*) FROM cupones cu JOIN promociones p ON p.promocion_id = cu.promocion_id
+                    WHERE p.comercio_id = c.comercio_id AND {$cuNotDel} AND cu.estado = 'CANJEADO') AS cupones_canjeados
+            {$joins}
+            WHERE {$whereSql}
+            ORDER BY c.nombre ASC
+            LIMIT {$limite} OFFSET {$offset}
+        ";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll() ?: [];
+
+        foreach ($rows as &$row) {
+            if (!$hasLogo && ($row['logo_url'] ?? null) === null) {
+                $row['logo_url'] = LocalStore::getComercioLogo((int) $row['comercio_id']);
+            }
+            $row['total'] = $total;
+        }
+        unset($row);
+
+        return $rows;
     }
 
     private function buscar(Request $request, int $id): array
     {
         $user = $request->getAttribute('user') ?? [];
-        $fila = null;
-        try {
-            $fila = $this->sp->callSingle('sp_comercios_listar', [$id, '', '', 0, 0, 1, 0]);
-        } catch (\Throwable) {
-            try {
-                $fila = $this->sp->callSingle('sp_comercios_obtener', [$id]);
-            } catch (\Throwable) {}
-        }
+        $fila = self::obtenerUnoPdo($id, $this->sp);
         return Acceso::delComercio($user, $fila, 'No existe ese comercio.');
     }
 
@@ -165,10 +339,10 @@ final class ComerciosController
         return [
             'id'                => (int) $f['comercio_id'],
             'nombre'            => $f['nombre'],
-            'categoria'         => ['id' => (int) $f['categoria_id'], 'nombre' => $f['categoria_nombre']],
+            'categoria'         => ['id' => (int) $f['categoria_id'], 'nombre' => $f['categoria_nombre'] ?? ''],
             'direccion'         => $f['direccion'],
-            'localidad'         => ['id' => (int) $f['localidad_id'], 'nombre' => $f['localidad_nombre']],
-            'circuito'          => empty($f['circuito_id']) ? null : ['id' => (int) $f['circuito_id'], 'nombre' => $f['circuito_nombre']],
+            'localidad'         => ['id' => (int) $f['localidad_id'], 'nombre' => $f['localidad_nombre'] ?? ''],
+            'circuito'          => empty($f['circuito_id']) ? null : ['id' => (int) $f['circuito_id'], 'nombre' => $f['circuito_nombre'] ?? ''],
             'email_contacto'    => $f['email_contacto'] ?? null,
             'telefono_contacto' => $f['telefono_contacto'] ?? null,
             'logo_url'          => Formato::url($f['logo_url'] ?? null),

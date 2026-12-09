@@ -1,0 +1,1804 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Wayki Promos — Lector y Validador de Cupones</title>
+  <meta name="theme-color" content="#064e3b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎟️</text></svg>">
+
+  <!-- Estilos modernos, responsivos y autocontenidos -->
+  <style>
+    :root {
+      --primary: #059669;
+      --primary-dark: #047857;
+      --primary-light: #d1fae5;
+      --accent: #d97706;
+      --danger: #dc2626;
+      --danger-light: #fee2e2;
+      --success: #16a34a;
+      --success-light: #dcfce7;
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --radius: 14px;
+      --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: var(--font);
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    /* Top Navigation Bar */
+    header.app-header {
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--surface-border);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      padding: 12px 16px;
+      padding-top: max(12px, env(safe-area-inset-top));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, #059669, #10b981);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
+    }
+
+    .brand-text h1 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .brand-text h1 span.badge {
+      font-size: 0.65rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .brand-text p {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-icon {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      color: var(--text);
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 16px;
+      transition: all 0.15s ease;
+    }
+
+    .btn-icon:active {
+      transform: scale(0.94);
+      background: #334155;
+    }
+
+    /* Main Container */
+    main.app-main {
+      flex: 1;
+      width: 100%;
+      max-width: 540px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Info Pill for Logged Merchant */
+    .merchant-banner {
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 0.9));
+      border: 1px solid rgba(52, 211, 153, 0.2);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.82rem;
+    }
+
+    .merchant-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .merchant-info .store-badge {
+      background: #064e3b;
+      color: #34d399;
+      font-size: 12px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .merchant-info .store-names {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .merchant-info .store-name {
+      font-weight: 600;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .merchant-info .user-name {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Tabs Bar */
+    .tabs-nav {
+      display: flex;
+      background: var(--surface);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--surface-border);
+      gap: 4px;
+    }
+
+    .tab-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 9px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.4);
+    }
+
+    /* Scanner Viewport */
+    .scanner-card {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+    }
+
+    .scanner-viewport-wrapper {
+      position: relative;
+      width: 100%;
+      height: 330px;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #qr-reader {
+      width: 100% !important;
+      height: 100% !important;
+      border: none !important;
+    }
+
+    #qr-reader video {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+      border-radius: 12px !important;
+    }
+
+    /* Scanner Overlay Reticle & Laser */
+    .scanner-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+
+    .reticle-box {
+      width: 220px;
+      height: 220px;
+      position: relative;
+      border: 2px dashed rgba(255, 255, 255, 0.35);
+      border-radius: 16px;
+      box-shadow: 0 0 0 4000px rgba(0, 0, 0, 0.45);
+    }
+
+    .corner {
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      border-color: #34d399;
+      border-style: solid;
+      border-width: 0;
+    }
+    .corner.tl { top: -2px; left: -2px; border-top-width: 4px; border-left-width: 4px; border-top-left-radius: 8px; }
+    .corner.tr { top: -2px; right: -2px; border-top-width: 4px; border-right-width: 4px; border-top-right-radius: 8px; }
+    .corner.bl { bottom: -2px; left: -2px; border-bottom-width: 4px; border-left-width: 4px; border-bottom-left-radius: 8px; }
+    .corner.br { bottom: -2px; right: -2px; border-bottom-width: 4px; border-right-width: 4px; border-bottom-right-radius: 8px; }
+
+    .laser-line {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #10b981, #34d399, #10b981, transparent);
+      box-shadow: 0 0 10px #34d399;
+      animation: scanAnim 2.2s infinite ease-in-out;
+    }
+
+    @keyframes scanAnim {
+      0% { top: 15px; opacity: 0.2; }
+      50% { top: 200px; opacity: 1; }
+      100% { top: 15px; opacity: 0.2; }
+    }
+
+    .scanner-controls {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+    }
+
+    .btn-secondary {
+      background: #334155;
+      color: #f1f5f9;
+      border: none;
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-secondary:active { background: #475569; }
+
+    .scanner-hint {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    /* Manual Input Card */
+    .manual-card {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .form-group label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .input-code {
+      width: 100%;
+      background: #0f172a;
+      border: 2px solid var(--surface-border);
+      color: #fff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: 4px;
+      text-align: center;
+      padding: 12px;
+      border-radius: 10px;
+      text-transform: uppercase;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .input-code:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: white;
+      border: none;
+      padding: 14px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+      transition: all 0.15s ease;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+      filter: brightness(0.95);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* History Tab */
+    .history-card {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .history-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .history-header h3 {
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+
+    .history-item {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--surface-border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .history-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .history-item-code {
+      font-family: monospace;
+      font-weight: 700;
+      color: #34d399;
+      font-size: 0.9rem;
+    }
+
+    .history-item-time {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .history-item-promo {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .history-item-tourist {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 30px 10px;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+    }
+
+    /* Modals & Dialogs */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(6px);
+      z-index: 100;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0;
+      animation: fadeIn 0.2s ease-out;
+    }
+
+    @media (min-width: 560px) {
+      .modal-backdrop {
+        align-items: center;
+        padding: 20px;
+      }
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-sheet {
+      background: #1e293b;
+      border: 1px solid var(--surface-border);
+      width: 100%;
+      max-width: 500px;
+      border-radius: 20px 20px 0 0;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      position: relative;
+      animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    @media (min-width: 560px) {
+      .modal-sheet {
+        border-radius: 20px;
+        animation: scaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+    }
+
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    @keyframes scaleIn { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+    .modal-handle {
+      width: 40px;
+      height: 4px;
+      background: #475569;
+      border-radius: 4px;
+      margin: 0 auto -6px;
+    }
+    @media (min-width: 560px) { .modal-handle { display: none; } }
+
+    /* Modal Content: Result Types */
+    .result-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 30px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin: 0 auto;
+    }
+
+    .badge-valid {
+      background: rgba(16, 185, 129, 0.2);
+      border: 1px solid #10b981;
+      color: #34d399;
+    }
+
+    .badge-invalid {
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid #ef4444;
+      color: #f87171;
+    }
+
+    .promo-highlight {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--surface-border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .promo-discount-badge {
+      align-self: flex-start;
+      background: linear-gradient(135deg, #d97706, #f59e0b);
+      color: #000;
+      font-weight: 800;
+      font-size: 1.15rem;
+      padding: 4px 12px;
+      border-radius: 8px;
+    }
+
+    .promo-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.3;
+    }
+
+    .details-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.5);
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.8rem;
+    }
+
+    .detail-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .detail-label {
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+    }
+
+    .detail-val {
+      font-weight: 600;
+      color: #f8fafc;
+    }
+
+    .conditions-box {
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.4);
+      padding: 10px;
+      border-radius: 8px;
+      border-left: 3px solid #38bdf8;
+    }
+
+    .error-box {
+      background: rgba(220, 38, 38, 0.15);
+      border: 1px solid rgba(220, 38, 38, 0.3);
+      padding: 16px;
+      border-radius: 12px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .error-box h4 {
+      color: #f87171;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .error-box p {
+      color: #fecaca;
+      font-size: 0.85rem;
+    }
+
+    .error-meta {
+      margin-top: 6px;
+      font-size: 0.78rem;
+      color: #fca5a5;
+      background: rgba(0, 0, 0, 0.2);
+      padding: 8px;
+      border-radius: 6px;
+      text-align: left;
+    }
+
+    /* Success Card Animation */
+    .success-celebration {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 0;
+    }
+
+    .success-icon-bubble {
+      width: 72px;
+      height: 72px;
+      background: #059669;
+      color: white;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      box-shadow: 0 0 25px rgba(16, 185, 129, 0.5);
+      animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.3); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .success-title {
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: #34d399;
+    }
+
+    /* Login View Container */
+    #view-login {
+      max-width: 440px;
+      margin: 40px auto 0;
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius);
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+    }
+
+    .login-hero {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .login-logo {
+      width: 56px;
+      height: 56px;
+      background: linear-gradient(135deg, #059669, #10b981);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.35);
+    }
+
+    .login-hero h2 {
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+
+    .login-hero p {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .form-input {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--surface-border);
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.95rem;
+      padding: 12px 14px;
+      border-radius: 10px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .form-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+    }
+
+    .login-alert {
+      background: rgba(220, 38, 38, 0.2);
+      border: 1px solid rgba(220, 38, 38, 0.4);
+      color: #fca5a5;
+      font-size: 0.82rem;
+      padding: 10px 12px;
+      border-radius: 8px;
+      display: none;
+    }
+
+    /* Loading Spinner */
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border: 3px solid rgba(255, 255, 255, 0.25);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Utility */
+    .hidden { display: none !important; }
+    .text-center { text-align: center; }
+  </style>
+
+  <!-- HTML5-QRCode Scanner Library (con redundancia CDN) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script>
+    if (typeof Html5Qrcode === 'undefined') {
+      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"><\/script>');
+    }
+  </script>
+</head>
+<body>
+
+  <!-- App Header -->
+  <header class="app-header">
+    <div class="brand-group">
+      <div class="brand-icon">🎟️</div>
+      <div class="brand-text">
+        <h1>Wayki Promos <span class="badge">Mostrador</span></h1>
+        <p>Validador de Cupones EATT</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn-icon" id="btn-settings-open" title="Configurar Servidor API">⚙️</button>
+      <button class="btn-icon hidden" id="btn-logout" title="Cerrar Sesión">🚪</button>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="app-main">
+
+    <!-- VIEW 1: LOGIN (Si no hay sesión de comercio iniciada) -->
+    <section id="view-login" class="hidden">
+      <div class="login-hero">
+        <div class="login-logo">🏛️</div>
+        <h2>Acceso al Mostrador</h2>
+        <p>Iniciá sesión con tu cuenta de empleado o comercio adherido para validar y canjear cupones.</p>
+      </div>
+
+      <div id="login-alert" class="login-alert"></div>
+
+      <form id="form-login" onsubmit="event.preventDefault(); handleLogin();" style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="form-group">
+          <label for="login-username">Usuario o Correo</label>
+          <input type="text" id="login-username" class="form-input" placeholder="ej. empleado@comercio.com" required autocomplete="username">
+        </div>
+
+        <div class="form-group">
+          <label for="login-password">Contraseña</label>
+          <input type="password" id="login-password" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+
+        <button type="submit" id="btn-login-submit" class="btn-primary" style="margin-top: 6px;">
+          <span>Ingresar al Mostrador</span>
+        </button>
+      </form>
+
+      <div style="text-align: center; font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">
+        Ente Autárquico Tucumán Turismo • Gobierno de Tucumán
+      </div>
+    </section>
+
+    <!-- VIEW 2: SCANNER & MOSTRADOR (Cuando la sesión está activa) -->
+    <section id="view-app" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
+      
+      <!-- Merchant Info Pill -->
+      <div class="merchant-banner">
+        <div class="merchant-info">
+          <span class="store-badge">COMERCIO</span>
+          <div class="store-names">
+            <span class="store-name" id="user-store-name">Comercio Adherido</span>
+            <span class="user-name" id="user-staff-name">👤 Operador</span>
+          </div>
+        </div>
+        <div style="font-size: 0.72rem; color: #34d399; font-weight: 600;">● EN LÍNEA</div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="tabs-nav">
+        <button class="tab-btn active" id="tab-btn-scanner" onclick="switchTab('scanner')">
+          📷 Escáner QR
+        </button>
+        <button class="tab-btn" id="tab-btn-manual" onclick="switchTab('manual')">
+          ⌨️ Código Manual
+        </button>
+        <button class="tab-btn" id="tab-btn-history" onclick="switchTab('history')">
+          📋 Canjes de Hoy (<span id="history-counter">0</span>)
+        </button>
+      </nav>
+
+      <!-- TAB 1: SCANNER QR -->
+      <div id="tab-pane-scanner" class="scanner-card">
+        <div class="scanner-viewport-wrapper">
+          <div id="qr-reader"></div>
+          <div class="scanner-overlay" id="scanner-reticle">
+            <div class="reticle-box">
+              <div class="corner tl"></div>
+              <div class="corner tr"></div>
+              <div class="corner bl"></div>
+              <div class="corner br"></div>
+              <div class="laser-line"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="scanner-controls">
+          <button class="btn-secondary" id="btn-flip-camera" onclick="flipCamera()">
+            🔄 Cambiar Cámara
+          </button>
+          <button class="btn-secondary hidden" id="btn-torch" onclick="toggleTorch()">
+            💡 Linterna
+          </button>
+          <label class="btn-secondary" style="cursor: pointer;">
+            📁 Subir Foto QR
+            <input type="file" id="input-file-qr" accept="image/*" style="display: none;" onchange="handleFileQr(event)">
+          </label>
+        </div>
+
+        <p class="scanner-hint">
+          Apuntá la cámara al código QR que el turista muestra en su pantalla.<br>
+          La lectura y validación es instantánea.
+        </p>
+      </div>
+
+      <!-- TAB 2: INGRESO MANUAL -->
+      <div id="tab-pane-manual" class="manual-card hidden">
+        <div class="form-group">
+          <label for="manual-code-input">Código Alfanumérico del Cupón</label>
+          <input type="text" id="manual-code-input" class="input-code" placeholder="W9BDSXB" maxlength="15" autocomplete="off" spellcheck="false">
+        </div>
+        <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;">
+          Si el visitante tiene la pantalla dañada o con poco brillo, ingresá el código de 7 caracteres (ej. <strong>W9BDSXB</strong> o <strong>WYK-CAL-1234</strong>) que figura debajo de su QR.
+        </p>
+        <button class="btn-primary" onclick="handleManualSubmit()">
+          <span>🔍 Validar Código</span>
+        </button>
+      </div>
+
+      <!-- TAB 3: HISTORIAL DE CANJES -->
+      <div id="tab-pane-history" class="history-card hidden">
+        <div class="history-header">
+          <h3>Canjes Realizados Hoy</h3>
+          <button class="btn-secondary" onclick="loadTodayHistory()" style="padding: 6px 10px; font-size: 0.75rem;">
+            🔄 Actualizar
+          </button>
+        </div>
+        <div class="history-list" id="history-items-container">
+          <div class="empty-state">Cargando canjes del turno...</div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ======================================================== -->
+  <!-- MODAL 1: PRE-VALIDACIÓN (Válido / Inválido)               -->
+  <!-- ======================================================== -->
+  <div id="modal-validation" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-handle"></div>
+
+      <!-- Estado: CARGANDO -->
+      <div id="val-loading" style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 30px 0;">
+        <div class="spinner" style="width: 36px; height: 36px; border-width: 4px; border-top-color: #34d399;"></div>
+        <p style="font-size: 0.95rem; font-weight: 600; color: #cbd5e1;">Verificando cupón en el sistema...</p>
+      </div>
+
+      <!-- Estado: VÁLIDO PARA CANJE -->
+      <div id="val-valid-content" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="result-badge badge-valid">
+          ✅ Cupón Válido
+        </div>
+
+        <div class="promo-highlight">
+          <div class="promo-discount-badge" id="val-discount">BENEFICIO</div>
+          <div class="promo-title" id="val-promo-title">Título de la Promoción</div>
+          <div style="font-size: 0.82rem; color: #94a3b8;" id="val-conditions"></div>
+        </div>
+
+        <div class="details-grid">
+          <div class="detail-item">
+            <span class="detail-label">Turista</span>
+            <span class="detail-val" id="val-tourist-name">Nombre</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Código</span>
+            <span class="detail-val" id="val-coupon-code" style="font-family: monospace; color: #34d399;">W000000</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Validez / Horario</span>
+            <span class="detail-val" id="val-hours">12:00 a 16:00</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Días Válidos</span>
+            <span class="detail-val" id="val-days">Lunes a Viernes</span>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 4px;">
+          <label for="val-observations" style="font-size: 0.75rem;">Observaciones / Nro. Ticket (Opcional)</label>
+          <input type="text" id="val-observations" class="form-input" placeholder="ej. Mesa 4, Ticket #1084" maxlength="200" style="padding: 8px 12px; font-size: 0.85rem;">
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 6px;">
+          <button id="btn-confirm-redeem" class="btn-primary" onclick="executeRedemption()">
+            <span>✨ CONFIRMAR CANJE</span>
+          </button>
+          <button class="btn-secondary" onclick="closeValidationModal()" style="justify-content: center;">
+            Descartar / Cancelar
+          </button>
+        </div>
+      </div>
+
+      <!-- Estado: ERROR / NO VÁLIDO -->
+      <div id="val-error-content" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="result-badge badge-invalid">
+          ⚠️ No Válido para Canje
+        </div>
+
+        <div class="error-box">
+          <h4 id="val-error-title">No se puede canjear</h4>
+          <p id="val-error-message">Detalle del motivo</p>
+          <div id="val-error-details" class="error-meta hidden"></div>
+        </div>
+
+        <button class="btn-secondary" onclick="closeValidationModal()" style="justify-content: center; padding: 12px;">
+          Entendido / Escanear otro
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL 2: CONFIRMACIÓN EXITOSA                            -->
+  <!-- ======================================================== -->
+  <div id="modal-success" class="modal-backdrop">
+    <div class="modal-sheet" style="text-align: center;">
+      <div class="success-celebration">
+        <div class="success-icon-bubble">✓</div>
+        <h3 class="success-title">¡Canje Exitoso!</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted);">
+          El beneficio fue aplicado y registrado correctamente en la plataforma.
+        </p>
+
+        <div class="promo-highlight" style="width: 100%; text-align: left; margin: 6px 0;">
+          <div style="font-size: 0.72rem; color: #34d399; font-weight: 700; text-transform: uppercase;">Comprobante de Canje</div>
+          <div style="font-size: 1.1rem; font-weight: 800; color: #fff;" id="success-code-label">#0000</div>
+          <div style="font-size: 0.85rem; color: #cbd5e1;" id="success-promo-title">Promoción</div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;" id="success-time-label">Fecha y hora</div>
+        </div>
+
+        <button class="btn-primary" onclick="closeSuccessModal()" style="width: 100%; padding: 14px; font-size: 1rem;">
+          📷 Escanear Siguiente Cupón
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL 3: CONFIGURACIÓN DE API                            -->
+  <!-- ======================================================== -->
+  <div id="modal-settings" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-handle"></div>
+      <h3 style="font-size: 1.05rem; font-weight: 700;">Configuración de Servidor</h3>
+      <p style="font-size: 0.8rem; color: var(--text-muted);">
+        Ajustá la URL del backend de Wayki Promos para conectarte localmente o en producción.
+      </p>
+
+      <div class="form-group">
+        <label for="cfg-api-url">URL Base de la API</label>
+        <input type="text" id="cfg-api-url" class="form-input" style="font-family: monospace; font-size: 0.85rem;">
+      </div>
+
+      <div style="display: flex; gap: 8px;">
+        <button class="btn-secondary" onclick="testApiConnection()" style="flex: 1; justify-content: center;">
+          🔌 Probar Conexión
+        </button>
+        <button class="btn-secondary" onclick="resetDefaultApi()" style="justify-content: center;">
+          Restablecer
+        </button>
+      </div>
+
+      <div id="cfg-test-status" style="font-size: 0.8rem; padding: 8px; border-radius: 8px; display: none;"></div>
+
+      <div style="display: flex; gap: 8px; margin-top: 10px;">
+        <button class="btn-primary" onclick="saveApiSettings()" style="flex: 1;">
+          Guardar Cambios
+        </button>
+        <button class="btn-secondary" onclick="document.getElementById('modal-settings').classList.remove('open')">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- LÓGICA DE APLICACIÓN (Vanilla JS, cero dependencias)     -->
+  <!-- ======================================================== -->
+  <script>
+    // --- 1. CONFIGURACIÓN & ESTADO ---
+    const STORAGE_KEY_TOKEN = 'wayki_scanner_jwt';
+    const STORAGE_KEY_USER = 'wayki_scanner_user';
+    const STORAGE_KEY_API = 'wayki_api_base_url';
+
+    let html5QrScanner = null;
+    let cameraDevices = [];
+    let currentCameraIndex = 0;
+    let isTorchOn = false;
+    let isScanning = false;
+    let validatedCouponData = null; // Guardará el cupón pre-validado
+
+    // Detección automática inteligente de la URL base de la API
+    function getAutoApiBase() {
+      const saved = localStorage.getItem(STORAGE_KEY_API);
+      if (saved && saved.trim() !== '') return saved.trim();
+
+      const origin = window.location.origin;
+      const path = window.location.pathname;
+
+      // Si está hosteado en producción o subdirectorio /waykipromo/
+      if (path.includes('/waykipromo/')) {
+        const basePath = path.substring(0, path.indexOf('/waykipromo/') + '/waykipromo/'.length);
+        return `${origin}${basePath}api/v1`;
+      }
+
+      // Si está en local (ej. http://localhost:3001/scanner/)
+      if (origin.includes('localhost') || origin.includes('127.0.0.1')) {
+        return `${origin}/v1`;
+      }
+
+      // Por defecto relativo al host
+      return `${origin}/v1`;
+    }
+
+    let API_BASE = getAutoApiBase();
+
+    // --- 2. SINTETIZADOR DE AUDIO (Web Audio API) ---
+    // Retroalimentación auditiva instantánea sin necesidad de archivos mp3 externos
+    function playAudio(type) {
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        const ctx = new AudioContext();
+
+        if (type === 'beep') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime); // La5
+          gain.gain.setValueAtTime(0.2, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.12);
+        } else if (type === 'success') {
+          // Arpegio de victoria / éxito alegre
+          const notes = [523.25, 659.25, 783.99, 1046.50]; // Do, Mi, Sol, Do alta
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.07);
+            gain.gain.setValueAtTime(0.2, ctx.currentTime + idx * 0.07);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.07 + 0.22);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + idx * 0.07);
+            osc.stop(ctx.currentTime + idx * 0.07 + 0.22);
+          });
+        } else if (type === 'error') {
+          // Buzz de advertencia grave
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(180, ctx.currentTime);
+          osc.frequency.setValueAtTime(130, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.25, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.25);
+        }
+      } catch (e) {
+        // Ignorar si el navegador bloquea audio sin interacción previa
+      }
+
+      // Retroalimentación háptica (vibración en teléfonos Android/móviles)
+      if (navigator.vibrate) {
+        if (type === 'beep') navigator.vibrate(60);
+        else if (type === 'success') navigator.vibrate([100, 50, 150]);
+        else if (type === 'error') navigator.vibrate([150, 80, 150]);
+      }
+    }
+
+    // --- 3. PARSER INTELIGENTE DE CÓDIGOS DE CUPÓN ---
+    // Extrae el código limpio ya sea que el QR contenga una URL, un JSON o el código directo
+    function extractCouponCode(rawText) {
+      if (!rawText) return '';
+      let text = String(rawText).trim();
+
+      // Caso 1: Formato JSON (ej. {"codigo": "W9BDSXB"})
+      if (text.startsWith('{') && text.endsWith('}')) {
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed.codigo) text = parsed.codigo;
+          else if (parsed.code) text = parsed.code;
+        } catch (e) {}
+      }
+
+      // Caso 2: URL completa (ej. https://.../cupones/W9BDSXB o ?codigo=W9BDSXB)
+      if (text.startsWith('http://') || text.startsWith('https://')) {
+        try {
+          const url = new URL(text);
+          if (url.searchParams.has('codigo')) {
+            text = url.searchParams.get('codigo');
+          } else if (url.searchParams.has('c')) {
+            text = url.searchParams.get('c');
+          } else {
+            // Último segmento de la ruta (ej. /cupones/W9BDSXB)
+            const parts = url.pathname.split('/').filter(Boolean);
+            if (parts.length > 0) {
+              text = parts[parts.length - 1];
+            }
+          }
+        } catch (e) {}
+      }
+
+      // Sanitizar: mayúsculas, solo caracteres válidos A-Z y 0-9 y guiones
+      return text.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    }
+
+    // --- 4. SESIÓN Y AUTENTICACIÓN ---
+    function getToken() {
+      return localStorage.getItem(STORAGE_KEY_TOKEN) || '';
+    }
+
+    function getUserData() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY_USER) || '{}');
+      } catch (e) {
+        return {};
+      }
+    }
+
+    async function checkActiveSession() {
+      const token = getToken();
+      if (!token) {
+        showLoginView();
+        return;
+      }
+
+      // Validar token contra el endpoint /panel/sesion
+      try {
+        const res = await fetch(`${API_BASE}/panel/sesion`, {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          }
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(data.data || {}));
+          showAppView();
+        } else {
+          // Token inválido o expirado
+          logout(false);
+        }
+      } catch (err) {
+        // En caso de fallo de red momentáneo, si hay datos locales continuar en app
+        if (getUserData().id) {
+          showAppView();
+        } else {
+          showLoginView();
+        }
+      }
+    }
+
+    async function handleLogin() {
+      const userField = document.getElementById('login-username').value.trim();
+      const passField = document.getElementById('login-password').value;
+      const alertBox = document.getElementById('login-alert');
+      const submitBtn = document.getElementById('btn-login-submit');
+
+      alertBox.style.display = 'none';
+      alertBox.textContent = '';
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<div class="spinner"></div><span>Ingresando...</span>';
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({
+            usuario: userField,
+            email: userField,
+            password: passField
+          })
+        });
+
+        const json = await res.json();
+
+        if (res.ok && json.ok && json.data?.token) {
+          localStorage.setItem(STORAGE_KEY_TOKEN, json.data.token);
+          localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(json.data.usuario || {}));
+          showAppView();
+        } else {
+          const errMsg = json.error?.mensaje || 'Usuario o contraseña incorrectos.';
+          alertBox.textContent = errMsg;
+          alertBox.style.display = 'block';
+          playAudio('error');
+        }
+      } catch (err) {
+        alertBox.textContent = 'Error de conexión con el servidor (' + API_BASE + '). Verificá tu red o la URL en Ajustes ⚙️.';
+        alertBox.style.display = 'block';
+        playAudio('error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<span>Ingresar al Mostrador</span>';
+      }
+    }
+
+    function logout(confirmPrompt = true) {
+      if (confirmPrompt && !confirm('¿Deseas cerrar tu sesión del mostrador?')) {
+        return;
+      }
+      stopScanner();
+      localStorage.removeItem(STORAGE_KEY_TOKEN);
+      localStorage.removeItem(STORAGE_KEY_USER);
+      showLoginView();
+    }
+
+    function showLoginView() {
+      document.getElementById('view-login').classList.remove('hidden');
+      document.getElementById('view-app').classList.add('hidden');
+      document.getElementById('btn-logout').classList.add('hidden');
+    }
+
+    function showAppView() {
+      document.getElementById('view-login').classList.add('hidden');
+      document.getElementById('view-app').classList.remove('hidden');
+      document.getElementById('btn-logout').classList.remove('hidden');
+
+      const user = getUserData();
+      const storeName = user.comercio?.nombre || 'Comercio Adherido';
+      const staffName = user.nombre || user.usuario || 'Operador';
+      document.getElementById('user-store-name').textContent = storeName;
+      document.getElementById('user-staff-name').textContent = `👤 ${staffName} (${user.rol || 'empleado'})`;
+
+      switchTab('scanner');
+      loadTodayHistory();
+    }
+
+    // --- 5. CONTROLADOR DEL SCANNER DE CÁMARA (html5-qrcode) ---
+    async function startScanner() {
+      if (isScanning || typeof Html5Qrcode === 'undefined') return;
+
+      const readerElem = document.getElementById('qr-reader');
+      readerElem.innerHTML = '';
+
+      try {
+        html5QrScanner = new Html5Qrcode('qr-reader');
+        cameraDevices = await Html5Qrcode.getCameras();
+
+        if (!cameraDevices || cameraDevices.length === 0) {
+          document.querySelector('.scanner-hint').textContent = 'No se detectó ninguna cámara disponible. Podés usar la pestaña de Código Manual.';
+          return;
+        }
+
+        // Buscar cámara trasera (environment) si existe
+        let selectedCameraId = cameraDevices[0].id;
+        for (let i = 0; i < cameraDevices.length; i++) {
+          const label = (cameraDevices[i].label || '').toLowerCase();
+          if (label.includes('back') || label.includes('trasera') || label.includes('rear') || label.includes('environment')) {
+            selectedCameraId = cameraDevices[i].id;
+            currentCameraIndex = i;
+            break;
+          }
+        }
+
+        const config = {
+          fps: 15,
+          qrbox: { width: 220, height: 220 },
+          aspectRatio: 1.0,
+          formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE]
+        };
+
+        await html5QrScanner.start(
+          selectedCameraId,
+          config,
+          (decodedText) => onScanSuccess(decodedText),
+          (errorMessage) => { /* scanning frame */ }
+        );
+
+        isScanning = true;
+        document.getElementById('scanner-reticle').classList.remove('hidden');
+
+        // Mostrar u ocultar botón de cambiar cámara
+        const flipBtn = document.getElementById('btn-flip-camera');
+        if (cameraDevices.length > 1) {
+          flipBtn.classList.remove('hidden');
+        } else {
+          flipBtn.classList.add('hidden');
+        }
+
+        // Detectar soporte de linterna (torch)
+        try {
+          const track = html5QrScanner.getRunningTrackCapabilities();
+          const torchBtn = document.getElementById('btn-torch');
+          if (track && track.torch) {
+            torchBtn.classList.remove('hidden');
+          }
+        } catch (e) {}
+
+      } catch (err) {
+        console.warn('Error al iniciar cámara:', err);
+        document.querySelector('.scanner-hint').textContent = 'Permiso de cámara denegado o no soportado. Usá la pestaña de Código Manual o subí una imagen.';
+      }
+    }
+
+    async function stopScanner() {
+      if (html5QrScanner && isScanning) {
+        try {
+          await html5QrScanner.stop();
+        } catch (e) {}
+        isScanning = false;
+      }
+    }
+
+    async function flipCamera() {
+      if (cameraDevices.length <= 1) return;
+      await stopScanner();
+      currentCameraIndex = (currentCameraIndex + 1) % cameraDevices.length;
+      startScanner();
+    }
+
+    async function toggleTorch() {
+      if (!html5QrScanner || !isScanning) return;
+      try {
+        isTorchOn = !isTorchOn;
+        await html5QrScanner.applyVideoConstraints({
+          advanced: [{ torch: isTorchOn }]
+        });
+        document.getElementById('btn-torch').textContent = isTorchOn ? '🔦 Apagar Luz' : '💡 Linterna';
+      } catch (e) {
+        console.warn('Torch no disponible');
+      }
+    }
+
+    // Escanear desde archivo de imagen / foto seleccionada
+    async function handleFileQr(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      try {
+        if (!html5QrScanner) {
+          html5QrScanner = new Html5Qrcode('qr-reader');
+        }
+        const decodedText = await html5QrScanner.scanFile(file, true);
+        onScanSuccess(decodedText);
+      } catch (err) {
+        alert('No se detectó un código QR válido en la imagen seleccionada.');
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    // --- 6. VALIDACIÓN Y CANJE DEL CUPÓN ---
+    async function onScanSuccess(rawText) {
+      if (!rawText) return;
+      const code = extractCouponCode(rawText);
+      if (!code) return;
+
+      playAudio('beep');
+
+      // Pausar temporalmente el scanner mientras se procesa la validación
+      if (html5QrScanner && isScanning) {
+        try { html5QrScanner.pause(); } catch (e) {}
+      }
+
+      validateCouponCode(code);
+    }
+
+    function handleManualSubmit() {
+      const input = document.getElementById('manual-code-input');
+      const code = extractCouponCode(input.value);
+      if (!code) {
+        alert('Por favor ingresá el código del cupón.');
+        input.focus();
+        return;
+      }
+      playAudio('beep');
+      validateCouponCode(code);
+    }
+
+    // Llamada a la API: POST /v1/panel/canjes/validar
+    async function validateCouponCode(code) {
+      openValidationModal();
+      setValidationState('loading');
+
+      try {
+        const token = getToken();
+        const res = await fetch(`${API_BASE}/panel/canjes/validar`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({ codigo: code })
+        });
+
+        const json = await res.json();
+
+        if (res.ok && json.ok && json.data) {
+          // Cupón VÁLIDO
+          playAudio('success');
+          validatedCouponData = json.data;
+          renderValidCoupon(json.data);
+          setValidationState('valid');
+        } else {
+          // Cupón NO VÁLIDO (400, 403, 404, 409)
+          playAudio('error');
+          renderInvalidCoupon(json.error || { mensaje: 'No se pudo validar el cupón.' });
+          setValidationState('error');
+        }
+      } catch (err) {
+        playAudio('error');
+        renderInvalidCoupon({
+          codigo: 'ERROR_CONEXION',
+          mensaje: 'Error de comunicación con el servidor. Verificá tu conexión a internet.'
+        });
+        setValidationState('error');
+      }
+    }
+
+    function renderValidCoupon(data) {
+      const cupon = data.cupon || {};
+      const promo = data.promocion || {};
+      const turista = data.turista || {};
+
+      document.getElementById('val-discount').textContent = promo.descuento_visual || 'Beneficio';
+      document.getElementById('val-promo-title').textContent = promo.titulo || 'Promoción Especial';
+      document.getElementById('val-conditions').textContent = promo.condiciones ? `Condiciones: ${promo.condiciones}` : '';
+      document.getElementById('val-tourist-name').textContent = turista.nombre || 'Turista';
+      document.getElementById('val-coupon-code').textContent = cupon.codigo || '';
+      document.getElementById('val-hours').textContent = promo.horario || 'Sin restricción';
+      document.getElementById('val-days').textContent = promo.dias_validos || 'Todos los días';
+      document.getElementById('val-observations').value = '';
+    }
+
+    function renderInvalidCoupon(error) {
+      const code = error.codigo || 'ERROR';
+      const msg = error.mensaje || 'Este cupón no puede ser canjeado.';
+      const details = error.detalles || {};
+
+      document.getElementById('val-error-title').textContent = mapErrorCodeTitle(code);
+      document.getElementById('val-error-message').textContent = msg;
+
+      const detailsBox = document.getElementById('val-error-details');
+      if (details.canjeado_el || details.canjeado_por) {
+        detailsBox.classList.remove('hidden');
+        detailsBox.innerHTML = `
+          <strong>Historial de canje:</strong><br>
+          Canjeado el: ${details.canjeado_el || 'Previamente'}<br>
+          ${details.canjeado_por?.nombre ? `Por: ${details.canjeado_por.nombre}` : ''}
+        `;
+      } else {
+        detailsBox.classList.add('hidden');
+        detailsBox.innerHTML = '';
+      }
+    }
+
+    function mapErrorCodeTitle(code) {
+      switch (code) {
+        case 'CUPON_YA_CANJEADO': return 'Cupón Ya Utilizado';
+        case 'CUPON_OTRO_COMERCIO': return 'Corresponde a Otro Comercio';
+        case 'CUPON_VENCIDO': return 'Cupón Vencido';
+        case 'CUPON_ANULADO': return 'Cupón Anulado';
+        case 'COMERCIO_SUSPENDIDO': return 'Comercio Suspendido';
+        case 'FUERA_DE_DIA': return 'No Válido el Día de Hoy';
+        case 'FUERA_DE_HORARIO': return 'Fuera de la Franja Horaria';
+        case 'CUPON_INEXISTENTE': return 'Código Inexistente';
+        default: return 'No se puede Canjear';
+      }
+    }
+
+    // Confirmación definitiva del canje: POST /v1/panel/canjes
+    async function executeRedemption() {
+      if (!validatedCouponData?.cupon?.codigo) return;
+
+      const code = validatedCouponData.cupon.codigo;
+      const obs = document.getElementById('val-observations').value.trim();
+      const btn = document.getElementById('btn-confirm-redeem');
+
+      btn.disabled = true;
+      btn.innerHTML = '<div class="spinner"></div><span>Registrando canje...</span>';
+
+      try {
+        const token = getToken();
+        const res = await fetch(`${API_BASE}/panel/canjes`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({
+            codigo: code,
+            observaciones: obs
+          })
+        });
+
+        const json = await res.json();
+
+        if (res.ok && json.ok) {
+          playAudio('success');
+          closeValidationModal();
+          showSuccessModal(json.data || {});
+          loadTodayHistory(); // refrescar historial
+        } else {
+          playAudio('error');
+          alert('No se pudo confirmar el canje: ' + (json.error?.mensaje || 'Error desconocido'));
+        }
+      } catch (err) {
+        playAudio('error');
+        alert('Error al confirmar el canje. Comprobá la conexión con la API.');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<span>✨ CONFIRMAR CANJE</span>';
+      }
+    }
+
+    // --- 7. MODALES Y NAVEGACIÓN ---
+    function openValidationModal() {
+      document.getElementById('modal-validation').classList.add('open');
+    }
+
+    function closeValidationModal() {
+      document.getElementById('modal-validation').classList.remove('open');
+      validatedCouponData = null;
+
+      // Reanudar cámara si estaba en pausa
+      if (html5QrScanner && isScanning) {
+        try { html5QrScanner.resume(); } catch (e) {}
+      }
+    }
+
+    function setValidationState(state) {
+      document.getElementById('val-loading').classList.toggle('hidden', state !== 'loading');
+      document.getElementById('val-valid-content').classList.toggle('hidden', state !== 'valid');
+      document.getElementById('val-error-content').classList.toggle('hidden', state !== 'error');
+    }
+
+    function showSuccessModal(data) {
+      document.getElementById('success-code-label').textContent = `Canje #${data.canje_id || 'OK'} • ${data.cupon?.codigo || ''}`;
+      document.getElementById('success-promo-title').textContent = data.promocion?.titulo || 'Beneficio Aplicado';
+      document.getElementById('success-time-label').textContent = `Canjeado el: ${data.canjeado_el || new Date().toLocaleTimeString()}`;
+      document.getElementById('modal-success').classList.add('open');
+    }
+
+    function closeSuccessModal() {
+      document.getElementById('modal-success').classList.remove('open');
+      switchTab('scanner');
+
+      // Reanudar cámara
+      if (html5QrScanner && isScanning) {
+        try { html5QrScanner.resume(); } catch (e) {}
+      }
+    }
+
+    function switchTab(tab) {
+      document.getElementById('tab-btn-scanner').classList.toggle('active', tab === 'scanner');
+      document.getElementById('tab-btn-manual').classList.toggle('active', tab === 'manual');
+      document.getElementById('tab-btn-history').classList.toggle('active', tab === 'history');
+
+      document.getElementById('tab-pane-scanner').classList.toggle('hidden', tab !== 'scanner');
+      document.getElementById('tab-pane-manual').classList.toggle('hidden', tab !== 'manual');
+      document.getElementById('tab-pane-history').classList.toggle('hidden', tab !== 'history');
+
+      if (tab === 'scanner') {
+        startScanner();
+      } else {
+        stopScanner();
+      }
+
+      if (tab === 'manual') {
+        setTimeout(() => document.getElementById('manual-code-input').focus(), 150);
+      }
+    }
+
+    // --- 8. HISTORIAL DE CANJES DE HOY ---
+    async function loadTodayHistory() {
+      const container = document.getElementById('history-items-container');
+      const counter = document.getElementById('history-counter');
+      const token = getToken();
+
+      if (!token) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/panel/canjes?limite=30`, {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          }
+        });
+        const json = await res.json();
+
+        if (res.ok && json.ok && Array.isArray(json.data)) {
+          const items = json.data;
+          counter.textContent = items.length;
+
+          if (items.length === 0) {
+            container.innerHTML = '<div class="empty-state">Aún no se realizaron canjes en este turno.</div>';
+            return;
+          }
+
+          container.innerHTML = items.map(c => `
+            <div class="history-item">
+              <div class="history-item-top">
+                <span class="history-item-code">${c.codigo || ''}</span>
+                <span class="history-item-time">${c.canjeado_el || ''}</span>
+              </div>
+              <div class="history-item-promo">${c.promocion?.titulo || 'Beneficio'}</div>
+              <div class="history-item-tourist">👤 ${c.turista?.nombre || 'Turista'} ${c.usuario?.nombre ? `• Canjeó: ${c.usuario.nombre}` : ''}</div>
+            </div>
+          `).join('');
+        }
+      } catch (err) {
+        container.innerHTML = '<div class="empty-state">No se pudo cargar el historial.</div>';
+      }
+    }
+
+    // --- 9. CONFIGURACIÓN DE API ---
+    document.getElementById('btn-settings-open').addEventListener('click', () => {
+      document.getElementById('cfg-api-url').value = API_BASE;
+      document.getElementById('cfg-test-status').style.display = 'none';
+      document.getElementById('modal-settings').classList.add('open');
+    });
+
+    async function testApiConnection() {
+      const url = document.getElementById('cfg-api-url').value.trim();
+      const statusBox = document.getElementById('cfg-test-status');
+      statusBox.style.display = 'block';
+      statusBox.style.background = 'rgba(255, 255, 255, 0.1)';
+      statusBox.style.color = '#fff';
+      statusBox.textContent = 'Probando conexión...';
+
+      try {
+        const res = await fetch(`${url}/salud`, { method: 'GET' });
+        const json = await res.json();
+        if (res.ok && json.ok) {
+          statusBox.style.background = 'rgba(16, 185, 129, 0.2)';
+          statusBox.style.color = '#34d399';
+          statusBox.textContent = '✅ Conexión exitosa con el backend Wayki Promos.';
+        } else {
+          statusBox.style.background = 'rgba(239, 68, 68, 0.2)';
+          statusBox.style.color = '#f87171';
+          statusBox.textContent = '⚠️ El servidor respondió pero no es un endpoint válido.';
+        }
+      } catch (e) {
+        statusBox.style.background = 'rgba(239, 68, 68, 0.2)';
+        statusBox.style.color = '#f87171';
+        statusBox.textContent = '❌ No se pudo conectar a ' + url;
+      }
+    }
+
+    function saveApiSettings() {
+      const url = document.getElementById('cfg-api-url').value.trim();
+      if (!url) return;
+      API_BASE = url;
+      localStorage.setItem(STORAGE_KEY_API, url);
+      document.getElementById('modal-settings').classList.remove('open');
+      alert('Configuración guardada.');
+      checkActiveSession();
+    }
+
+    function resetDefaultApi() {
+      localStorage.removeItem(STORAGE_KEY_API);
+      API_BASE = getAutoApiBase();
+      document.getElementById('cfg-api-url').value = API_BASE;
+      testApiConnection();
+    }
+
+    document.getElementById('btn-logout').addEventListener('click', () => logout(true));
+
+    // INICIALIZACIÓN
+    window.addEventListener('DOMContentLoaded', () => {
+      checkActiveSession();
+    });
+  </script>
+</body>
+</html>
