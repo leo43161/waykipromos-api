@@ -1,201 +1,171 @@
 # Catálogo de Endpoints y Matriz de Trazabilidad · API WaykiPromos v1
 
-Documentación técnica y especificación exhaustiva de los **46 endpoints canónicos** de la API WaykiPromos (versión 1), sus contratos de entrada/salida (DTOs), roles de acceso (RBAC), controladores asociados en `src/Controllers/` y procedimientos almacenados en MySQL (`huakipromo`).
+Especificación oficial y actualizada de los **46 endpoints canónicos** de la API WaykiPromos v1 (commit `2fec324`), sus contratos reales de entrada/salida, roles RBAC, controladores en `src/Controllers/` y resolución de datos sobre `huakipromo` (`GRANT EXECUTE` sobre los 127 SPs instalados + `LocalStore`).
 
 ---
 
 ## 0. Convenciones Globales y Entorno
 
-- **URL Base de Producción:** `https://tucumanturismo.gob.ar/waykipromo/api/v1`
-- **URL Base de Desarrollo Local:** `http://localhost:8000/v1` (o `/api/v1`)
-- **Zona Horaria del Servidor y Base:** `America/Argentina/Tucuman` (UTC-3). Todas las fechas se emiten en formato ISO-8601 con offset `-03:00` (ej. `2026-11-24T12:00:00-03:00`).
+- **URL Base de Producción:** `https://tucumanturismo.gob.ar/waykipromo/api/v1` (también acepta `/api/v1`)
+- **URL Base de Desarrollo Local:** `http://127.0.0.1:3001/v1` (o `/api/v1`)
+- **Zona Horaria:** `America/Argentina/Tucuman` (UTC-3). Todas las fechas se devuelven en ISO-8601 (`2026-12-09T10:30:00-03:00`).
 - **Encabezados HTTP:**
-  - `Authorization: Bearer <token>`: Obligatorio en todos los endpoints privados.
-  - `Content-Type: application/json`: En todas las peticiones con cuerpo JSON (POST, PUT, PATCH).
-  - `Content-Type: multipart/form-data`: Exclusivo para subida de fotos y logos.
-- **Formato Estándar de Respuesta (Envelope):**
-  - **Éxito (2xx):**
-    ```json
-    {
-      "ok": true,
-      "data": { ... }
-    }
-    ```
-  - **Error (4xx / 5xx):**
-    ```json
-    {
-      "ok": false,
-      "error": {
-        "codigo": "CODIGO_ERROR",
-        "mensaje": "Descripción legible para el usuario o desarrollador.",
-        "detalles": null
-      }
-    }
-    ```
-- **Códigos de Error Comunes:**
-  - `SESION_INVALIDA` (401): Token JWT ausente, expirado o con firma no válida.
-  - `ROL_NO_AUTORIZADO` (403): El rol no posee permisos para el endpoint o la acción.
-  - `SIN_COMERCIO` (403): El usuario del personal no tiene asignado un `comercio_id`.
-  - `RECURSO_NO_ENCONTRADO` (404): ID o recurso inexistente o no perteneciente al comercio.
-  - `VALIDACION` (400): Campos requeridos ausentes o tipos de datos inválidos.
-  - `DEMASIADOS_INTENTOS` (429): Límite de intentos de login excedido (5 intentos cada 15 min).
-  - `IMAGEN_INVALIDA` (400/413/415): Archivo superior a 2MB o MIME distinto de WebP, JPEG, PNG.
+  - `Authorization: Bearer <token>`: obligatorio en todos los endpoints privados.
+  - `Content-Type: application/json`: en peticiones con body JSON (`POST`, `PUT`, `PATCH`).
+  - `Content-Type: multipart/form-data`: en subida de fotos (`imagen`) y logos (`imagen`).
+- **Envelope estándar:**
+  - **Éxito (2xx):** `{ "ok": true, "data": ..., "meta": { "pagina": 1, "limite": 20, "total": 0 } }` (`meta` en listados paginados).
+  - **Error (4xx / 5xx):** `{ "ok": false, "error": { "codigo": "...", "mensaje": "...", "detalles": null } }`
+- **Códigos de Error Canónicos:**
+  - `TOKEN_REQUERIDO` (401): falta cabecera `Authorization: Bearer ...`.
+  - `SESION_INVALIDA` (401): token inválido, vencido o usuario inactivo/eliminado.
+  - `TOKEN_GOOGLE_INVALIDO` (401): token de Google inválido, vencido o emitido para otro `aud` distinto de `GOOGLE_CLIENT_ID`.
+  - `CREDENCIALES_INVALIDAS` (401): usuario o contraseña incorrectos.
+  - `ROL_NO_AUTORIZADO` (403): rol sin permisos o usuario sin rol asignado.
+  - `USUARIO_BLOQUEADO` (403) / `TURISTA_SUSPENDIDO` (403): cuenta bloqueada/suspendida.
+  - `SIN_COMERCIO` (403) / `SIN_ACCESO_AL_COMERCIO` (403) / `CUPON_OTRO_COMERCIO` (403).
+  - `NO_ENCONTRADO` (404) / `PROMOCION_INEXISTENTE` (404) / `CUPON_INEXISTENTE` (404) / `TURISTA_INEXISTENTE` (404) / `RECURSO_INEXISTENTE` (404).
+  - `VALIDACION` (400) / `ENCUESTA_INCOMPLETA` (400).
+  - `ENCUESTA_PENDIENTE` (409) / `PROMOCION_NO_DISPONIBLE` (409) / `STOCK_AGOTADO` (409) / `CUPON_YA_CANJEADO` (409) / `CUPON_VENCIDO` (409) / `CUPON_ANULADO` (409) / `COMERCIO_SUSPENDIDO` (409) / `FUERA_DE_DIA` (409) / `FUERA_DE_HORARIO` (409) / `TRANSICION_INVALIDA` (409) / `NO_SE_PUEDE_PUBLICAR` (409) / `PROMOCION_CERRADA` (409) / `USUARIO_REPETIDO` (409).
+  - `ARCHIVO_MUY_GRANDE` (413) / `FORMATO_NO_SOPORTADO` (415).
+  - `DEMASIADOS_INTENTOS` (429): 5 intentos fallidos de login por usuario (o 20 por IP) en 15 minutos.
 
 ---
 
-## 1. Matriz de Roles y Autorización (RBAC)
+## 1. Matriz de Roles (RBAC)
 
-| Rol | Ámbito | Descripción |
+| Rol | Ámbito | Acceso |
 | :--- | :--- | :--- |
-| **Público** | Sin autenticación | Navegación de promociones, maestros y pantallas de login. |
-| **`turista`** | PWA Turista | Registro Google, encuesta de perfil, emisión y visualización de cupones. |
-| **`empleado`** | Mostrador | Validación y confirmación de canjes en el local, historial de canjes. |
-| **`encargado`** | Comercio | Todo lo del empleado + gestión de promociones, datos del comercio y equipo de usuarios. |
-| **`admin_ente`** | Ente de Turismo | Control provincial: padrón de comercios, visitantes, reportes globales, auditoría y promociones. |
+| **Público** | Sin token | Maestros, catálogo público, opciones de encuesta, login y `/salud`. |
+| **`turista`** | App del turista | Perfil, baja/anonimización, encuesta y cuponera personal. |
+| **`empleado`** | Mostrador | Sesión, cambio de clave propia, resumen propio, validar/canjear cupones, listar/exportar sus canjes. |
+| **`encargado`** | Comercio propio | Todo lo del empleado + promociones, imágenes/logo, edición de datos de contacto del comercio, equipo de empleados y actividad propia. |
+| **`admin_ente`** | Ente de Turismo | Control provincial completo: comercios, promociones, usuarios (`encargado`/`empleado`), visitantes, reportes, actividad y exportaciones CSV. |
+| **`superadmin`** | Acceso total | Todas las rutas del personal (nunca entra a rutas exclusivas de `turista`) + administración de cualquier rol. |
 
 ---
 
-## 2. Catálogo Público y Listas Maestras (8 Endpoints)
+## 2. Catálogo Público y Maestros (8 Endpoints)
 
-Rutas públicas de consulta abierta para la App del Turista y el Panel.
-
-| Método | Endpoint | Controlador | Procedimiento / Origen | Descripción |
-| :---: | :--- | :--- | :--- | :--- |
-| `GET` | `/promociones` | `CatalogoController@listar` | `sp_promociones_listar_publicas` | Catálogo de promociones activas con filtros (`categoria`, `circuito`, `modalidad`, `buscar`, `pagina`). |
-| `GET` | `/promociones/:id` | `CatalogoController@ficha` | `sp_promociones_obtener` | Ficha detallada de la oferta con comercio, días, vigencia y cupos disponibles. |
-| `GET` | `/categorias` | `MaestrosController@categorias` | `sp_categorias_comercio_obtener` | Lista de categorías `{ id, nombre }`. |
-| `GET` | `/modalidades` | `MaestrosController@modalidades` | `sp_modalidades_descuento_obtener` | Lista de modalidades de descuento `{ id, nombre }`. |
-| `GET` | `/circuitos` | `MaestrosController@circuitos` | `sp_circuitosturisticos_obtener` | Lista de circuitos turísticos `{ id, nombre }`. |
-| `GET` | `/localidades` | `MaestrosController@localidades` | `sp_localidades_obtener` | Lista de localidades `{ id, nombre }`. |
-| `GET` | `/encuesta/opciones` | `TuristaEncuestaController@opciones` | `sp_encuesta_opciones` | Opciones maestras para los desplegables de la encuesta turística. |
-| `GET` | `/salud` *(alias: `/health`)* | `HealthController@check` | Ping MySQL | Diagnóstico de salud y conexión activa a base de datos. |
+| Método | Endpoint | Controlador | Parámetros y Respuesta |
+| :---: | :--- | :--- | :--- |
+| `GET` | `/salud` *(alias `/health`, `/status`)* | `HealthController@check` | Ping a `huakipromo`. Devuelve estado del servicio, PHP, hora Tucumán y estado de BD. |
+| `GET` | `/categorias` | `MaestrosController@categorias` | Lista `[{ id, nombre }]`. Cache `3600s`. |
+| `GET` | `/modalidades` | `MaestrosController@modalidades` | Lista `[{ id, nombre, tipo, valor }]`. Cache `3600s`. |
+| `GET` | `/circuitos` | `MaestrosController@circuitos` | Lista `[{ id, nombre }]`. Cache `3600s`. |
+| `GET` | `/localidades` | `MaestrosController@localidades` | Query: `provincia_id` (default `1`), `circuito_id`. Devuelve `[{ id, nombre, circuito_id }]`. |
+| `GET` | `/encuesta/opciones` | `TuristaEncuestaController@opciones` | Objeto con 7 arrays `{ id, nombre }`: `rangos_edad`, `duraciones`, `motivos`, `companias`, `medios`, `provincias`, `paises`. |
+| `GET` | `/promociones` | `CatalogoController@listar` | Query: `categoria_id`, `localidad_id`, `circuito_id`, `comercio_id`, `modalidad_id`, `q`, `pagina`, `limite`. Devuelve promociones públicas con stock > 0 y `meta`. |
+| `GET` | `/promociones/:id` | `CatalogoController@ficha` | Ficha completa (`PromocionFicha`) con `descripcion`, `condiciones`, `comercio` (`direccion`, `telefono`, `logo_url`), `circuito`, `imagen_url`. |
 
 ---
 
 ## 3. Autenticación (2 Endpoints)
 
-| Método | Endpoint | Rol | Controlador | Descripción |
-| :---: | :--- | :---: | :--- | :--- |
-| `POST` | `/auth/google` | **Público** | `AuthController@googleLogin` | Autenticación del turista vía Google ID Token (`id_token`). Emite JWT `turista`. |
-| `POST` | `/auth/login` | **Público** | `LoginController@ingresar` | Autenticación de personal con email y contraseña. Rate-limiting de 5 intentos por IP. Emite JWT 12h. |
+| Método | Endpoint | Controlador | Contrato de entrada / salida |
+| :---: | :--- | :--- | :--- |
+| `POST` | `/auth/google` | `AuthController@googleLogin` | Body: `{ id_token }` (acepta alias `credential`). Valida `aud === GOOGLE_CLIENT_ID` (`401 TOKEN_GOOGLE_INVALIDO`). Devuelve `{ token, turista }`. |
+| `POST` | `/auth/login` | `LoginController@ingresar` | Body: `{ usuario, password }` (acepta alias `nombreu`/`email`). Rate-limit 5 fallos/15 min (`429 DEMASIADOS_INTENTOS`). Devuelve `{ token, expira_el, usuario }` con `usuario.comercio.motivo_estado`. |
 
 ---
 
-## 4. App del Turista (6 Endpoints)
+## 4. App del Turista (7 Endpoints · rol `turista`)
 
-Rutas protegidas con rol `turista`.
-
-| Método | Endpoint | Controlador | Procedimiento / Origen | Descripción |
-| :---: | :--- | :--- | :--- | :--- |
-| `GET` | `/turista/perfil` | `TuristaController@perfil` | `sp_turistas_obtener` | Perfil del turista autenticado, datos de Google y estado de la encuesta. |
-| `DELETE` | `/turista/cuenta` | `TuristaController@borrarCuenta` | `sp_turistas_borrar` | Derecho al olvido (RGPD): anonimiza/elimina la cuenta del turista y sus cupones no canjeados. |
-| `GET` | `/turista/encuesta` | `TuristaEncuestaController@ver` | `sp_turista_encuesta_obtener` | Obtiene las respuestas previamente guardadas en la encuesta de caracterización. |
-| `POST` | `/turista/encuesta` | `TuristaEncuestaController@guardar` | `sp_turista_encuesta_guardar` | Guarda o actualiza las respuestas de la encuesta (procedencia, estadía, transporte, etc.). |
-| `GET` | `/turista/cupones` | `TuristaCuponesController@listar` | `sp_cupones_listar_por_turista` | Cuponera personal: cupones activos, canjeados y vencidos del turista. |
-| `POST` | `/turista/cupones` | `TuristaCuponesController@emitir` | `sp_cupones_emitir` | Emite un nuevo cupón con código canónico de 7 chars (`W` + 6 alfanuméricos). Máx 5 activos. |
-| `GET` | `/turista/cupones/:codigo` | `TuristaCuponesController@ver` | `sp_cupones_obtener_por_codigo` | Ficha del cupón con QR, instrucciones y estado para presentar en mostrador. |
+| Método | Endpoint | Controlador | Contrato |
+| :---: | :--- | :--- | :--- |
+| `GET` | `/turista/perfil` | `TuristaController@perfil` | `{ id, nombre, apellido, nombre_completo, email, foto_url, creado_el, encuesta_respondida, cupones: { para_usar, usados, vencidos } }`. |
+| `DELETE` | `/turista/cuenta` | `TuristaController@borrarCuenta` | Anonimiza datos personales, anula cupones `EMITIDO` y restituye `stock_disponible`. |
+| `GET` | `/turista/encuesta` | `TuristaEncuestaController@ver` | Devuelve `null` si no respondió, o `{ respondida_el, rango_edad, duracion, motivo, compania, medio, provincia, pais }` (con `null` en `provincia` o `pais` según corresponda). |
+| `POST` | `/turista/encuesta` | `TuristaEncuestaController@guardar` | Body: `{ rango_edad_id, duracion_id, motivo_id, compania_id, medio_id, provincia_id? , pais_id? }` (exactamente uno entre `provincia_id` y `pais_id`). Devuelve el mismo objeto con `provincia` y `pais`. |
+| `GET` | `/turista/cupones` | `TuristaCuponesController@listar` | Listado de cupones del turista (`VENCIDO` calculado dinámicamente al leer). |
+| `POST` | `/turista/cupones` | `TuristaCuponesController@emitir` | Body: `{ promocion_id }`. Exige encuesta previa (`409 ENCUESTA_PENDIENTE`). Devuelve `201` si emite nuevo cupón o `200` si ya lo tenía (idempotente). |
+| `GET` | `/turista/cupones/:codigo` | `TuristaCuponesController@ver` | Detalle de un cupón del turista autenticado. |
 
 ---
 
-## 5. Panel: Sesión y Resumen (3 Endpoints)
+## 5. Panel: Sesión y Resumen (3 Endpoints · personal)
 
-Rutas para personal autenticado (`empleado`, `encargado`, `admin_ente`).
-
-| Método | Endpoint | Rol Mínimo | Controlador | Descripción |
+| Método | Endpoint | Rol Mínimo | Controlador | Contrato |
 | :---: | :--- | :---: | :--- | :--- |
-| `GET` | `/panel/sesion` | `empleado` | `LoginController@sesion` | Claims de sesión activa, datos del usuario, comercio y permisos. |
-| `PUT` | `/panel/password` | `empleado` | `LoginController@cambiarPassword` | Cambio de contraseña propia (requiere `password_actual` y `password_nueva`). |
-| `GET` | `/panel/resumen` | `empleado` | `ReportesController@resumen` | Dashboard inicial con KPIs resumidos según el rol (comercio o provincial). |
+| `GET` | `/panel/sesion` | `empleado` | `LoginController@sesion` | `{ id, usuario, nombre, email, rol, comercio: { id, nombre, estado, motivo_estado } \| null, ultimo_acceso }`. |
+| `PUT` | `/panel/password` | `empleado` | `LoginController@cambiarPassword` | Body: `{ actual, nueva }` (`nueva` mínimo 10 caracteres). Error actual incorrecta: `400 PASSWORD_ACTUAL_INCORRECTA`. |
+| `GET` | `/panel/resumen` | `empleado` | `ReportesController@resumen` | Empleado: `{ rol, canjes_hoy, ultimos_canjes }`. Encargado/Ente: `{ rol, periodo, totales, serie, promociones_top, categorias, actividad }`. |
 
 ---
 
 ## 6. Panel: Canje en Mostrador (3 Endpoints)
 
-Operatoria rápida de caja y mostrador.
-
-| Método | Endpoint | Rol Mínimo | Controlador | Procedimiento | Descripción |
-| :---: | :--- | :---: | :--- | :--- | :--- |
-| `POST` | `/panel/canjes/validar` | `empleado` | `CanjesController@validar` | `fn_cupon_problema` | Valida el código de 7 caracteres sin canjearlo. Retorna `{ valido, cupon, problema }`. |
-| `POST` | `/panel/canjes` | `empleado` | `CanjesController@confirmar` | `sp_canjes_confirmar` | **Transaccional / Atómico:** Registra el canje con `monto_descuento_estimado`. |
-| `GET` | `/panel/canjes` | `empleado` | `CanjesController@listar` | `sp_canjes_listar_por_comercio` | Historial paginado de canjes del comercio con filtros de fecha y búsqueda. |
+| Método | Endpoint | Rol Mínimo | Controlador | Contrato |
+| :---: | :--- | :---: | :--- | :--- |
+| `POST` | `/panel/canjes/validar` | `empleado` | `CanjesController@validar` | Body: `{ codigo }` (o `qr_hash`). Solo valida sin canjear. Devuelve `{ cupon, promocion: { ..., imagen_url }, turista }` o error `403/404/409` con detalle. |
+| `POST` | `/panel/canjes` | `empleado` | `CanjesController@confirmar` | Body: `{ codigo, observaciones? }`. Canje atómico (lock + `sp_canjes_crear` + `sp_cupones_actualizar`). Devuelve `201` con `{ canje_id, canjeado_el, cupon, promocion: { ..., imagen_url }, turista }`. |
+| `GET` | `/panel/canjes` | `empleado` | `CanjesController@listar` | Query: `comercio_id`, `usuario_id`, `promocion_id`, `desde`, `hasta`, `pagina`, `limite`. El empleado ve solo sus propios canjes. |
 
 ---
 
-## 7. Panel: Promociones (7 Endpoints)
+## 7. Panel: Promociones e Imágenes (7 Endpoints · `encargado` / `admin_ente`)
 
-Gestión del ciclo de vida de ofertas (`encargado`, `admin_ente`).
-
-| Método | Endpoint | Rol Mínimo | Controlador | Descripción |
-| :---: | :--- | :---: | :--- | :--- |
-| `GET` | `/panel/promociones` | `encargado` | `PromocionesPanelController@listar` | Listado de promociones del comercio (o todas si es Ente) con filtros de estado. |
-| `GET` | `/panel/promociones/:id` | `encargado` | `PromocionesPanelController@ver` | Detalle completo de la promoción para edición o revisión. |
-| `POST` | `/panel/promociones` | `encargado` | `PromocionesPanelController@crear` | Crea una promoción en estado `borrador` o `publicada` (según `autopublicar`). |
-| `PUT` | `/panel/promociones/:id` | `encargado` | `PromocionesPanelController@editar` | Modifica título, descuento, vigencia, cupos y condiciones. |
-| `PATCH` | `/panel/promociones/:id/estado` | `encargado` | `PromocionesPanelController@cambiarEstado` | Transición de estado (`publicada`, `pausada`, `finalizada`, `baja`). |
-| `POST` | `/panel/promociones/:id/imagen` | `encargado` | `ImagenesController@subirPromocion` | Sube la foto promocional (optimización a WebP max 1200px, 2MB max). |
-| `DELETE` | `/panel/promociones/:id/imagen` | `encargado` | `ImagenesController@borrarPromocion` | Elimina la imagen asociada y limpia la URL en la oferta. |
+| Método | Endpoint | Controlador | Contrato |
+| :---: | :--- | :--- | :--- |
+| `GET` | `/panel/promociones` | `PromocionesPanelController@listar` | Query: `comercio_id`, `estado`, `categoria_id`, `q`, `pagina`, `limite`. Sin `estado` omite `BAJA`. |
+| `GET` | `/panel/promociones/:id` | `PromocionesPanelController@ver` | Ficha completa con `emitidos`, `canjeados`, `modalidad`, `creado_por`. |
+| `POST` | `/panel/promociones` | `PromocionesPanelController@crear` | Body: `{ comercio_id?, titulo, descripcion?, condiciones?, modalidad_id, modalidad_personalizada?, fecha_desde, fecha_hasta, dias_validos?, horario?: { desde, hasta }, cupos_totales, categoria_id?, destacada?, estado? }`. |
+| `PUT` | `/panel/promociones/:id` | `PromocionesPanelController@editar` | Edita oferta (rechaza si `FINALIZADA`/`BAJA` con `409 PROMOCION_CERRADA` o si `cupos_totales < emitidos`). |
+| `PATCH` | `/panel/promociones/:id/estado` | `PromocionesPanelController@cambiarEstado` | Body: `{ estado, motivo? }`. Estados válidos: `BORRADOR`, `PUBLICADA`, `PAUSADA`, `FINALIZADA`, `BAJA`. |
+| `POST` | `/panel/promociones/:id/imagen` | `ImagenesController@subirPromocion` | Multipart campo `imagen` (JPG/PNG/WebP, máx. 2 MB, redimensionada a WebP ≤ 1200 px). Devuelve `{ imagen_url }`. |
+| `DELETE` | `/panel/promociones/:id/imagen` | `ImagenesController@borrarPromocion` | Elimina imagen y devuelve `{ imagen_url: null }`. |
 
 ---
 
-## 8. Panel: Comercios y Padrón (7 Endpoints)
+## 8. Panel: Comercios y Logos (7 Endpoints)
 
-| Método | Endpoint | Rol Mínimo | Controlador | Descripción |
+| Método | Endpoint | Rol Mínimo | Controlador | Contrato |
 | :---: | :--- | :---: | :--- | :--- |
-| `GET` | `/panel/comercios` | `admin_ente` | `ComerciosController@listar` | Padrón provincial de comercios con filtros (`estado`, `circuito`, `categoria`). |
-| `GET` | `/panel/comercios/:id` | `encargado` | `ComerciosController@ver` | Ficha técnica del comercio (aislado: el encargado solo ve el suyo). |
-| `POST` | `/panel/comercios` | `admin_ente` | `ComerciosController@crear` | Alta de nuevo comercio con CUIT, razón social, circuito y coordenadas. |
-| `PUT` | `/panel/comercios/:id` | `encargado` | `ComerciosController@editar` | Edita datos de contacto, dirección, horarios y descripción del comercio. |
-| `PATCH` | `/panel/comercios/:id/estado` | `admin_ente` | `ComerciosController@cambiarEstado` | Modifica estado (`activo`, `suspendido`, `baja`) y flag `autopublicar`. |
-| `POST` | `/panel/comercios/:id/logo` | `encargado` | `ImagenesController@subirLogo` | Sube el logo comercial (WebP, max 800px). |
-| `DELETE` | `/panel/comercios/:id/logo` | `encargado` | `ImagenesController@borrarLogo` | Quita el logo comercial. |
+| `GET` | `/panel/comercios` | `admin_ente` | `ComerciosController@listar` | Query: `q`, `estado`, `categoria_id`, `localidad_id`, `pagina`, `limite`. Incluye `numeros` y `motivo_estado`. |
+| `GET` | `/panel/comercios/:id` | `encargado` | `ComerciosController@ver` | El encargado solo accede a su propio comercio (`404` en otros). |
+| `POST` | `/panel/comercios` | `admin_ente` | `ComerciosController@crear` | Body: `{ nombre, categoria_id, direccion, localidad_id, email_contacto?, telefono_contacto? }`. Se da de alta como `AUTORIZADO`. |
+| `PUT` | `/panel/comercios/:id` | `encargado` | `ComerciosController@editar` | El encargado solo puede editar `direccion`, `email_contacto` y `telefono_contacto`; el Ente edita todos los campos. |
+| `PATCH` | `/panel/comercios/:id/estado` | `admin_ente` | `ComerciosController@cambiarEstado` | Body: `{ estado: "AUTORIZADO" \| "SUSPENDIDO", motivo? }` (`motivo` obligatorio ≥ 5 chars al suspender). |
+| `POST` | `/panel/comercios/:id/logo` | `encargado` | `ImagenesController@subirLogo` | Multipart campo `imagen`. Devuelve `{ logo_url }`. |
+| `DELETE` | `/panel/comercios/:id/logo` | `encargado` | `ImagenesController@borrarLogo` | Elimina logo y devuelve `{ logo_url: null }`. |
 
 ---
 
-## 9. Panel: Equipo de Usuarios (5 Endpoints)
+## 9. Panel: Usuarios / Equipo (5 Endpoints · `encargado` / `admin_ente`)
 
-Administración de operadores y encargados (`encargado`, `admin_ente`).
-
-| Método | Endpoint | Rol Mínimo | Controlador | Descripción |
-| :---: | :--- | :---: | :--- | :--- |
-| `GET` | `/panel/usuarios` | `encargado` | `UsuariosPanelController@listar` | Listado del personal del comercio (o global para el Ente). |
-| `POST` | `/panel/usuarios` | `encargado` | `UsuariosPanelController@crear` | Alta de usuario (`empleado`, `encargado`, `admin_ente`) con hash seguro. |
-| `PUT` | `/panel/usuarios/:id` | `encargado` | `UsuariosPanelController@editar` | Actualiza nombre, teléfono y asignación de rol. |
-| `PATCH` | `/panel/usuarios/:id/estado` | `encargado` | `UsuariosPanelController@cambiarEstado` | Cambia estado a `activo`, `bloqueado` o `baja`. |
-| `POST` | `/panel/usuarios/:id/password` | `encargado` | `UsuariosPanelController@nuevaPassword` | Restablece la contraseña de un usuario del equipo. |
+| Método | Endpoint | Controlador | Contrato |
+| :---: | :--- | :--- | :--- |
+| `GET` | `/panel/usuarios` | `UsuariosPanelController@listar` | Query: `comercio_id`, `rol`, `estado`, `q`, `pagina`, `limite`. |
+| `POST` | `/panel/usuarios` | `UsuariosPanelController@crear` | Body: `{ usuario, nombre, email?, telefono?, rol, comercio_id?, password? }`. Si omite `password`, genera `password_temporal` (12 chars, devuelta una sola vez). |
+| `PUT` | `/panel/usuarios/:id` | `UsuariosPanelController@editar` | Body: `{ nombre?, email?, telefono?, rol? }`. |
+| `PATCH` | `/panel/usuarios/:id/estado` | `UsuariosPanelController@cambiarEstado` | Body: `{ estado: "ACTIVO" \| "BLOQUEADO" \| "BAJA" }`. |
+| `POST` | `/panel/usuarios/:id/password` | `UsuariosPanelController@nuevaPassword` | Genera y devuelve `{ password_temporal }`. |
 
 ---
 
-## 10. Panel: Observatorio y Ente de Turismo (5 Endpoints)
+## 10. Panel: Observatorio, Auditoría y Exportación (5 Endpoints)
 
-Herramientas exclusivas del Ente Autárquico Tucumán Turismo.
-
-| Método | Endpoint | Rol Mínimo | Controlador | Descripción |
+| Método | Endpoint | Rol Mínimo | Controlador | Contrato |
 | :---: | :--- | :---: | :--- | :--- |
-| `GET` | `/panel/visitantes` | `admin_ente` | `VisitantesController@listar` | Perfiles de turistas registrados con datos demográficos de la encuesta. |
-| `GET` | `/panel/visitantes/:id` | `admin_ente` | `VisitantesController@ver` | Ficha completa del visitante, histórico de cupones emitidos y canjes. |
-| `GET` | `/panel/reportes` | `admin_ente` | `ReportesController@reportes` | Analítica avanzada: series temporales, ranking por circuito, categoría y tasas de canje. |
-| `GET` | `/panel/actividad` | `encargado` | `ReportesController@actividad` | Registro inmutable de eventos de auditoría (`sp_actividad_listar`). |
-| `GET` | `/panel/exportar/:recurso` | `empleado` | `ReportesController@exportar` | Descarga de datos en formato CSV plano (`canjes`, `promociones`, `comercios`, `visitantes`). |
+| `GET` | `/panel/visitantes` | `admin_ente` | `VisitantesController@listar` | Query: `q`, `provincia_id`, `pais_id`, `rango_edad_id`, `desde`, `hasta`, `pagina`, `limite`. |
+| `GET` | `/panel/visitantes/:id` | `admin_ente` | `VisitantesController@ver` | Ficha demográfica y conteos de cupones del visitante. |
+| `GET` | `/panel/reportes` | `admin_ente` | `ReportesController@reportes` | Query: `desde`, `hasta`, `comercio_id`, `categoria_id`, `localidad_id`. Devuelve `{ periodo, totales, serie, grupos }`. |
+| `GET` | `/panel/actividad` | `encargado` | `ReportesController@actividad` | Query: `comercio_id`, `usuario_id`, `accion`, `desde`, `hasta`, `pagina`, `limite`. |
+| `GET` | `/panel/exportar/:recurso` | `empleado` | `ReportesController@exportar` | Descarga CSV UTF-8 (`;`). Recursos: `canjes` (todos), `promociones`/`actividad` (`encargado`+), `visitantes`/`comercios`/`reportes` (`admin_ente`+). |
 
 ---
 
 ## 11. Formato de Códigos de Cupón
 
-Los cupones emitidos por la API responden a la especificación canónica:
-- **Formato:** Cadena de exactamente **7 caracteres alfanuméricos en mayúsculas**.
-- **Prefijo:** Comienza siempre con la letra `W` (Wayki).
-- **Cuerpo:** 6 caracteres aleatorios de un alfabeto sin caracteres visualmente ambiguos:  
-  `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (excluye `0`, `O`, `1`, `I`).
-- **Ejemplo:** `W7K9M2P`
-- **Normalización:** La API acepta entradas de usuario con espacios o guiones (`W 7K9 M2P`, `W-7K9-M2P`) y las normaliza a `W7K9M2P` antes de consultar la base de datos.
+- Exactamente **7 caracteres alfanuméricos en mayúsculas**, comenzando por `W`.
+- Alfabeto sin caracteres ambiguos: `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (excluye `0`, `O`, `1`, `I`).
+- Normalización automática en [Codigo.php](../src/Support/Codigo.php): `w9bd-sxb` → `W9BDSXB`.
 
 ---
 
-## 12. Scripts de Base de Datos y Pruebas
+## 12. Pruebas Automatizadas
 
-- **Script SQL con Procedimientos y Tablas:** [database/propuesta_contrato_api.sql](file:///Users/jferreyradev/projects/turismo/waykipromos-api/database/propuesta_contrato_api.sql)
-- **Suite de Pruebas Unitarias e Integración:** [tests/Feature/ContratoApiTest.php](file:///Users/jferreyradev/projects/turismo/waykipromos-api/tests/Feature/ContratoApiTest.php)
-- **Ejecución de Pruebas:**
-  ```bash
-  ./vendor/bin/phpunit
-  ```
+- [ContratoApiTest.php](../tests/Feature/ContratoApiTest.php)
+- [SinStoredProceduresContratoTest.php](../tests/Feature/SinStoredProceduresContratoTest.php)
+- [SpCrudAdapterTest.php](../tests/Unit/SpCrudAdapterTest.php)
+- Ejecución: `./vendor/bin/phpunit` (`37` tests, `325` aserciones).
