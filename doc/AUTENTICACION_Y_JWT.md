@@ -1,103 +1,60 @@
 # Autenticación y Seguridad JWT
 
-La API Wayki Promo implementa un modelo de **Autenticación Dual** adaptado a los dos tipos de usuarios que interactúan con la plataforma:
-1. **Turistas Móviles:** Acceso inmediato y sin fricción mediante **Google OAuth 2.0 (Federado)**.
-2. **Operadores de Comercios y Funcionarios del Ente:** Acceso corporativo mediante **credenciales locales (Email + Password Hash)**.
+La API Wayki Promo implementa un modelo de **Autenticación Dual** convergente en un **Bearer Token JWT (`HS256`)** emitido por [JwtService.php](../src/Services/JwtService.php):
 
-Ambos flujos convergen en la emisión de un **Bearer Token JWT propio** de la API, firmado con `HS256`.
-
----
-
-## 1. Diagrama de Secuencia de Autenticación con Google
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Turista as 📱 Turista (App / Web)
-    participant Google as 🌐 Google Identity Services
-    participant API as 🚀 API Wayki Promo
-    participant DB as 🗄️ MySQL (huakipromo)
-
-    Turista->>Google: Presiona "Continuar con Google"
-    Google-->>Turista: Retorna Google ID Token (JWT firmado por Google)
-    
-    Turista->>API: POST /api/v1/auth/google { "id_token": "..." }
-    API->>Google: Verifica firma y vigencia en tokeninfo
-    Google-->>API: Claims válidas (sub, email, name, picture)
-    
-    API->>DB: CALL sp_turistas_obtener_por_google_sub(sub)
-    alt Turista no existe en la base
-        API->>DB: CALL sp_turistas_crear(sub, email, name, picture, ...)
-    end
-    
-    API->>API: JwtService::encode(payload propio con turistas_id, rol: turista)
-    API-->>Turista: 200 OK { token: "JWT_API", turista: { ... } }
-```
+1. **Turistas (`POST /v1/auth/google`):** acceso federado con **Google OAuth 2.0**.
+2. **Personal de Comercios y Ente (`POST /v1/auth/login`):** credenciales locales (`usuario` + `password` con BCrypt/Argon2).
 
 ---
 
-## 2. Emisión de Token JWT de la API
+## 1. Autenticación de Turistas con Google OAuth
 
-Una vez validada la identidad (sea por Google o por contraseña), el servicio [src/Services/JwtService.php](file:///Users/jferreyradev/projects/turismo/api-waykipromo/src/Services/JwtService.php) firma un token con algoritmo `HS256` utilizando la clave `JWT_SECRET` (definida en el `.env`, mínimo 32 caracteres).
+En [GoogleAuthService.php](../src/Services/GoogleAuthService.php) y [AuthController.php](../src/Controllers/AuthController.php):
 
-### Estructura del Payload:
-```json
-{
-  "sub": "tur_142",
-  "turistas_id": 142,
-  "email": "turista@gmail.com",
-  "nombre": "Ana Gómez",
-  "rol": "turista",
-  "comercio_id": null,
-  "iat": 1731931200,
-  "exp": 1734523200
-}
-```
-
-* **Vigencia móvil:** 30 días para turistas (`exp = time() + 86400 * 30`).
-* **Vigencia comercial:** 24 horas para operadores de mostrador.
+1. Valida el `id_token` (o alias `credential`) contra `https://oauth2.googleapis.com/tokeninfo`.
+2. Comprueba firma, vigencia, presencia de `sub` y que **`$claims['aud'] === GOOGLE_CLIENT_ID`**. Si el token fue emitido para otra aplicación o es inválido, rechaza con **`401 TOKEN_GOOGLE_INVALIDO`**.
+3. Busca o crea el turista vía `sp_turistas_obtener_por_google_sub`, `sp_turistas_crear` / `sp_turistas_actualizar`. Si la cuenta figura con `activo = 0`, rechaza con `403 TURISTA_SUSPENDIDO`.
+4. Emite JWT con vigencia de **30 días** (`rol: "turista"`, `turistas_id`).
 
 ---
 
-## 3. Validación de Peticiones en el Middleware (`JwtAuthMiddleware`)
+## 2. Autenticación del Personal del Panel
 
-En cada petición a un endpoint protegido, el cliente debe incluir la cabecera:
-```http
-Authorization: Bearer <token_jwt>
-```
+En [LoginController.php](../src/Controllers/LoginController.php) (registrado en `/v1/auth/login`, `/api/v1/auth/login` y `/auth/login`):
 
-El [JwtAuthMiddleware](file:///Users/jferreyradev/projects/turismo/api-waykipromo/src/Middleware/JwtAuthMiddleware.php) ejecuta los siguientes pasos de forma transparente:
-
-1. **Extracción:** Obtiene el token descartando el prefijo `Bearer `. Si no se envía, responde `401 Unauthorized` (`TOKEN_REQUERIDO`).
-2. **Criptografía:** Valida que la firma coincida con `hash_hmac('sha256', header.payload, JWT_SECRET)`. Si fue alterado, responde `403 Forbidden` (`TOKEN_INVALIDO`).
-3. **Vencimiento:** Comprueba que `time() < exp`. Si caducó, responde `403 Forbidden` (`TOKEN_INVALIDO`).
-4. **Inyección en el Request:** Asigna el payload decodificado a la petición:
-   ```php
-   $request = $request->withAttribute('user', $userPayload);
-   ```
-
-Los controladores acceden de forma inmediata a la identidad verificada:
-```php
-$user = $request->getAttribute('user');
-$turistaId = (int) $user['turistas_id'];
-```
+1. **Control anti fuerza bruta:** limita a **5 intentos fallidos por usuario** o **20 por IP** en una ventana de **15 minutos** (`429 DEMASIADOS_INTENTOS`), respaldado por `sp_login_intentos_*` o `LocalStore` (`storage/security/login_intentos.json`).
+2. Verifica contraseña con `password_verify()` (comparación en tiempo constante usando hash falso cuando el usuario no existe) y `estado === 'ACTIVO'` (`403 USUARIO_BLOQUEADO`).
+3. Obtiene rol real y datos del comercio (`sp_usuarios_sesion` o `SpCrudAdapter` vía `sp_usuarios_obtener` + `sp_usuario_roles_obtener_por_usuario` + `sp_comercios_obtener`), incluyendo **`comercio.motivo_estado`**.
+4. **Fail-closed:** si el usuario no tiene rol activo asignado, rechaza con **`403 ROL_NO_AUTORIZADO`**.
+5. Emite JWT con vigencia de **12 horas** (`usuario_id`, `rol`, `comercio_id`).
 
 ---
 
-## 4. Matriz de Roles y Control de Acceso (RBAC)
+## 3. Middlewares de Autenticación y Roles en Vivo
 
-La API define 5 perfiles con privilegios estrictos:
+### `JwtAuthMiddleware` ([JwtAuthMiddleware.php](../src/Middleware/JwtAuthMiddleware.php))
+1. Extrae `Authorization: Bearer <token>`. Si falta → **`401 TOKEN_REQUERIDO`**.
+2. Valida firma `HS256` con `JWT_SECRET` (mínimo 32 caracteres) y expiración `exp`. Si falla → **`401 SESION_INVALIDA`**.
+3. Inyecta el payload en `$request->withAttribute('user', $user)`.
 
-| Funcionalidad / Caso de Uso | Turista | Empleado Mostrador | Encargado Comercio | Admin Ente (EATT) | Superadmin |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Autenticación con Google GIS (CU-04)** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Explorar Catálogo Post-Login (CU-01, CU-02)** | ✅ *(Con Bearer)* | ❌ | ❌ | ✅ | ✅ |
-| **Guardar Cupón en su Perfil (CU-03)** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Consultar Billetera / Perfil de Cupones** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Validar Cupón en Mostrador (CU-09)** | ❌ | ✅ | ✅ | ❌ | ✅ |
-| **Confirmar Canje Presencial (CU-10)** | ❌ | ✅ | ✅ | ❌ | ✅ |
-| **Crear y Modificar Ofertas (CU-06)** | ❌ | ❌ | ✅ | ❌ | ✅ |
-| **Fiscalizar Ofertas: Aprobar / Rechazar (CU-07)** | ❌ | ❌ | ❌ | ✅ | ✅ |
-| **Padrón y Autopublicar Comercios (CU-05, CU-08)** | ❌ | ❌ | ❌ | ✅ | ✅ |
-| **Gestión de Usuarios y Roles RBAC (CU-12)** | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Políticas Globales y Configuración** | ❌ | ❌ | ❌ | ❌ | ✅ |
+### `RoleMiddleware` ([RoleMiddleware.php](../src/Middleware/RoleMiddleware.php))
+Se ejecuta en todas las rutas protegidas de [ContratoRoutes.php](../src/Routes/ContratoRoutes.php) y **revalida el estado en vivo en la base de datos** en cada request (suspensiones y bloqueos aplican al instante):
+- **Turista:** consulta `sp_turistas_obtener` → `borrado = 1` devuelve `401 SESION_INVALIDA`; `activo = 0` devuelve `403 TURISTA_SUSPENDIDO`.
+- **Personal:** consulta rol, `estado` y `comercio_id` actuales vía `LoginController::obtenerSesionUsuario()` (`sp_usuarios_sesion` o `SpCrudAdapter`) → si no está `ACTIVO` o perdió su rol, devuelve `401 SESION_INVALIDA`.
+- **Autorización:** `superadmin` accede a todas las rutas del personal, pero **nunca** a rutas exclusivas de `turista`. Si el rol no coincide → **`403 ROL_NO_AUTORIZADO`**.
+
+---
+
+## 4. Matriz RBAC del Contrato v1
+
+| Funcionalidad | Público | `turista` | `empleado` | `encargado` | `admin_ente` | `superadmin` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Catálogo `/promociones`, maestros y `/encuesta/opciones` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Perfil, encuesta, cupones y baja (`/turista/*`) | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Sesión, cambio de clave y resumen (`/panel/sesion`, `/password`, `/resumen`) | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Validar y confirmar canjes (`/panel/canjes/validar`, `POST /panel/canjes`) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| Historial y CSV de canjes (`GET /panel/canjes`, `/panel/exportar/canjes`) | ❌ | ❌ | ✅ *(propios)* | ✅ *(comercio)* | ✅ *(todos)* | ✅ |
+| Promociones, imágenes, logo y editar comercio propio | ❌ | ❌ | ❌ | ✅ *(comercio)* | ✅ *(todos)* | ✅ |
+| Equipo de usuarios (`/panel/usuarios*`) | ❌ | ❌ | ❌ | ✅ *(empleados)* | ✅ *(encargados/emp.)* | ✅ *(todos)* |
+| Alta/listado/estado de comercios, visitantes y reportes | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Actividad (`/panel/actividad`) | ❌ | ❌ | ❌ | ✅ *(comercio)* | ✅ *(todos)* | ✅ |

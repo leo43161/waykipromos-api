@@ -1,44 +1,26 @@
 # Guía para Desarrolladores
 
-Esta guía describe el flujo estándar para trabajar en la API, agregar nuevos endpoints, conectarse a los procedimientos almacenados y ejecutar las suites de pruebas.
+Flujo estándar para trabajar en `waykipromos-api`, agregar endpoints respetando el Contrato v1 y el modelo `GRANT EXECUTE`-only de `huakipromo`, y ejecutar pruebas.
 
 ---
 
-## 1. Configuración del Entorno de Desarrollo
+## 1. Configuración del Entorno Local
 
-1. **Variables de entorno:**
-   Asegurar que `.env` esté configurado con las credenciales de la base de datos `huakipromo` y el secreto JWT:
-   ```dotenv
-   PORT=3001
-   DB_HOST=127.0.0.1
-   DB_PORT=3306
-   DB_NAME=huakipromo
-   DB_USER=root
-   DB_PASSWORD=
-   JWT_SECRET=tu_clave_secreta_de_al_menos_32_caracteres_2026
-   CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:4321,http://localhost:5173
+1. Copiar `.env.example` a `.env` y ajustar credenciales:
+   ```bash
+   cp .env.example .env
    ```
-
-2. **Regenerar Autoloader:**
+2. Regenerar autoloader e iniciar servidor local:
    ```bash
    composer dump-autoload
+   composer start   # http://127.0.0.1:3001
    ```
-
-3. **Iniciar el Servidor Local:**
-   ```bash
-   composer start
-   ```
-   Estará disponible en `http://127.0.0.1:3001`.
 
 ---
 
-## 2. Cómo agregar un nuevo Endpoint en 2 Pasos
-
-Gracias a la arquitectura desacoplada por módulos de rutas y al autowiring del contenedor DI, no es necesario tocar `public/index.php`.
+## 2. Cómo agregar un nuevo Endpoint
 
 ### Paso 1: Crear o ampliar el Controlador (`src/Controllers/`)
-Crea un método que reciba `Request $request` (y opcionalmente `array $params` para parámetros de URL) y devuelva un `Response`:
-
 ```php
 <?php
 
@@ -50,57 +32,51 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\StoredProcedureCaller;
 
-class SucursalesController
+final class EjemploController
 {
     public function __construct(
-        private StoredProcedureCaller $sp = new StoredProcedureCaller()
-    ) {}
+        private ?StoredProcedureCaller $sp = null
+    ) {
+        $this->sp ??= new StoredProcedureCaller();
+    }
 
-    public function index(Request $request): Response
+    public function listar(Request $request): Response
     {
-        // 1. Invocación de procedimiento almacenado
-        $filas = $this->sp->call('sp_sucursales_obtener', [0]);
-        
-        // 2. Respuesta estándar
+        $filas = $this->sp->call('sp_categorias_comercio_obtener', [0]);
         return Response::ok($filas);
     }
 }
 ```
 
-### Paso 2: Registrar la Ruta en el Módulo Correspondiente (`src/Routes/`)
-Abre el módulo temático según corresponda:
-* `TuristaRoutes.php` para cupones, catálogo y público.
-* `ComercioRoutes.php` para mostrador y prestadores.
-* `AdminRoutes.php` para fiscalización institucional.
-* `AuthRoutes.php` para sesiones.
+### Paso 2: Registrar la Ruta en [ContratoRoutes.php](../src/Routes/ContratoRoutes.php)
+Todas las rutas nuevas deben registrarse en `ContratoRoutes.php` **con `JwtAuthMiddleware` y `RoleMiddleware`** explícitos (salvo endpoints explícitamente públicos):
 
-Agrega una línea:
 ```php
-$router->get('/comercio/sucursales', [SucursalesController::class, 'index'], [JwtAuthMiddleware::class]);
+$r->get('/panel/ejemplo', [EjemploController::class, 'listar'], $gestion);
 ```
 
-*El enrutador publicará automáticamente el endpoint tanto bajo `/api/v1/comercio/sucursales` como bajo `/v1/comercio/sucursales` con el middleware de autenticación inyectado.*
+> **Importante:** No registrar rutas en los archivos legacy (`AdminRoutes.php`, `ComercioRoutes.php`, `TuristaRoutes.php`), que fueron deshabilitados de `ApiRoutes.php` por carecer de `RoleMiddleware`.
 
 ---
 
-## 3. Manejo de Procedimientos Almacenados (`StoredProcedureCaller`)
+## 3. Reglas de Acceso a Datos (`huakipromo`)
 
-Ubicado en `src/Database/StoredProcedureCaller.php`:
-
-* **`call(string $spName, array $params = []): array`**: Devuelve una lista de registros asociativos (para listados).
-* **`callSingle(string $spName, array $params = []): ?array`**: Devuelve el primer registro o `null` si no existe (para fichas y búsquedas por clave).
-* **`callWithOut(string $spName, array $params = []): int|string`**: Para procedimientos de creación que devuelven `@p_id_generado` en el último parámetro.
+- En producción, `huakiuser` **solo tiene permiso `GRANT EXECUTE`**. Nunca escribir `SELECT`/`INSERT`/`UPDATE` directos como único camino: toda operación de producción debe resolverse vía `StoredProcedureCaller` o [SpCrudAdapter.php](../src/Database/SpCrudAdapter.php) usando los 127 SPs instalados.
+- `StoredProcedureCaller` verifica `SchemaInspector::hasProcedure()` antes de invocar `CALL` para evitar spam de errores en logs cuando un SP opcional no está instalado.
+- `LocalStore` (`storage/`) sirve para datos auxiliares sin esquema en MySQL (`login_intentos`, `actividad`, metadata y locks) usando `flock()`.
 
 ---
 
-## 4. Ejecución de Pruebas Automatizadas
+## 4. Pruebas Automatizadas y Smoke Tests
 
 ```bash
-composer test
+./vendor/bin/phpunit --display-deprecations --display-warnings
 ```
-Ejecuta la suite completa de PHPUnit (`tests/Unit/` y `tests/Feature/`) comprobando enrutamiento, generación/validación de JWT y middleware de seguridad.
-
-Para verificar la conexión activa y las firmas de los procedimientos almacenados en MySQL:
-```bash
-composer run test:procedures
-```
+- Ejecuta las **37 pruebas (`325` aserciones)** incluyendo:
+  - [ContratoApiTest.php](../tests/Feature/ContratoApiTest.php)
+  - [SinStoredProceduresContratoTest.php](../tests/Feature/SinStoredProceduresContratoTest.php) (flujo integral en SQLite)
+  - [SpCrudAdapterTest.php](../tests/Unit/SpCrudAdapterTest.php) (operación exclusiva sobre los 127 SPs CRUD)
+- Para verificar los SPs instalados contra la BD configurada en `.env`:
+  ```bash
+  composer run test:procedures
+  ```

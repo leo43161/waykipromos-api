@@ -4,6 +4,33 @@ Registro de sesiones de trabajo. Lo más nuevo arriba. Formato: fecha, qué se h
 
 ---
 
+## 2026-12-09 — Contrato v1, seguridad (3.1–3.5), operación 100% sobre 127 SPs (`GRANT EXECUTE`-only) y documentación
+
+**Hecho**
+- **Cumplimiento del contrato y seguridad (`4bb319e`):**
+  - Validación de `aud === GOOGLE_CLIENT_ID` en `GoogleAuthService` con código `401 TOKEN_GOOGLE_INVALIDO`.
+  - Encuesta (`GET`/`POST /v1/turista/encuesta`) devuelve `provincia` y `pais` (reemplazando `procedencia`).
+  - Sesión (`POST /v1/auth/login` y `GET /v1/panel/sesion`) incluye `comercio.motivo_estado`, corrige código muerto y aplica política fail-closed si el usuario no tiene rol asignado.
+  - Canjes (`POST /v1/panel/canjes/validar` y `POST /v1/panel/canjes`) devuelven `promocion.imagen_url` completa.
+  - Retiro de rutas legacy sin `RoleMiddleware` (`AdminRoutes`, `ComercioRoutes`, `TuristaRoutes`) y enrutamiento de `/auth/login` raíz a `LoginController::ingresar`.
+  - Corrección de excepción inexistente `InternalErrorException` → `InternalServerErrorException` en `AuthController`.
+  - Hardening PHP 8.5 (`\Pdo\Mysql::ATTR_INIT_COMMAND`), `FileLoggerMiddleware` registrando 4xx reales, ocultamiento de `file`/`line` con `APP_DEBUG=false` y soporte de `CORS_ALLOWED_ORIGINS`.
+- **Diagnóstico en vivo de `huakipromo` y adaptador `SpCrudAdapter` (`2fec324`):**
+  - Comprobado en vivo que `huakiuser` posee únicamente `GRANT EXECUTE ON huakipromo.*` y que existen **127 SPs CRUD** instalados (sin permisos de tabla ni los 30 SPs de `propuesta_contrato_api.sql`).
+  - Implementado `SchemaInspector`, `SpCrudAdapter` y `LocalStore` (`storage/` con `flock`) para operar los 46 endpoints sin ninguna consulta SQL directa sobre tablas y sin modificar la BD.
+  - Suite ampliada a `37/37` tests PHPUnit (`325` aserciones, `0` deprecaciones en PHP 8.5) + smoke test en vivo `27/27 OK` contra `huakipromo`.
+- **Documentación completa actualizada (`456ce3c` + cierre):** `README.md`, `.env.example`, `CLAUDE.md`, `BITACORA.md` y toda la carpeta `doc/`.
+
+**Decisiones**
+- No modificar la base de datos desde la API; respetar `GRANT EXECUTE`-only y operar mediante los 127 SPs instalados + `LocalStore`.
+
+**Pendientes (fuera del código PHP)**
+- Poblar los 7 catálogos vacíos en `huakipromo` (`categorias_comercio`, `modalidades_descuento`, `rangos_edad`, `duraciones_estadia`, `motivos_visita`, `companias`, `rrss`) + sumar `Santa Cruz` en `provincias`.
+- Confirmar variables `.env` en cPanel (`UPLOADS_DIR`, `UPLOADS_URL`, `GOOGLE_CLIENT_ID`, `APP_DEBUG=false`, `CORS_ALLOWED_ORIGINS`), `display_errors = Off` y permisos de escritura en `storage/`.
+- Probar `POST /v1/auth/google` en vivo con cuenta real tras habilitar orígenes en Google Cloud.
+
+---
+
 ## 2026-11-20 — Resiliencia, concurrencia, rate limiting y optimización de I/O
 
 **Hecho**

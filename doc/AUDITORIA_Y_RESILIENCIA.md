@@ -1,55 +1,45 @@
 # Auditoría de Rendimiento, Resiliencia y Concurrencia · WaykiPromos API
 
-Este documento consolida la auditoría técnica de la arquitectura de la API WaykiPromos frente a escenarios de alta concurrencia, resumiendo sus características principales, puntos fuertes, áreas a monitorear y las optimizaciones de resiliencia implementadas.
+**Actualizado:** 9 de diciembre de 2026 (commit `2fec324`)
+
+Consolidado técnico sobre arquitectura, resiliencia, seguridad y factores a monitorear en producción (`huakipromo`, MariaDB 10.11, PHP 8.5).
 
 ---
 
-## 1. Características Principales de la API
+## 1. Características Principales
 
-* **Patrón Arquitectónico:** BFF (Backend For Frontend) bajo principios de **Clean Architecture** estructurado en capas desacopladas (`Core`, `Controllers`, `Services`, `Database`, `Routes`, `Middleware`, `Domain`).
-* **Zero-Framework Overhead:** Desarrollada en **PHP 8.4+ / 8.5 puro**, sin la sobrecarga ni el consumo excesivo de memoria de frameworks pesados (Laravel/Symfony).
-* **Pipeline de Middlewares (PSR-15):** Procesa cada petición atravesando una cebolla de middlewares:
-  $$\text{Request} \longrightarrow \text{CORS} \longrightarrow \text{ErrorHandler (Resiliente)} \longrightarrow \text{RateLimiter} \longrightarrow \text{FileLogger} \longrightarrow \text{Auth/RBAC} \longrightarrow \text{Controller}$$
-* **Autenticación Dual con JWT Propio (HS256):**
-  * **Turistas:** Login federado con Google OAuth 2.0 (validación de Google ID Token vía HTTPS nativo).
-  * **Comercios y Ente:** Credenciales locales corporativas (Email + Hash de contraseña).
-  * Emisión de Bearer JWT de sesión validado localmente en microsegundos.
-* **Persistencia por Procedimientos Almacenados:** Desacople total de sentencias SQL; la API interactúa con la base de datos `huakipromo` invocando únicamente `CALL sp_*` mediante `StoredProcedureCaller`.
-* **CORS Universal:** Configurado con reflexión dinámica de origen para permitir consumo inmediato desde apps móviles y frontends locales o web (`*`, `Access-Control-Allow-Credentials`).
-* **Preflight OPTIONS Inmediato:** Responde con código 204 en la primera línea de `index.php`, ahorrando ciclos de CPU y tiempo de respuesta para el navegador.
-* **Caché y Compresión Nativas:** Cabeceras HTTP `Cache-Control` / `ETag` en catálogos y compresión Gzip (`mod_deflate`) en Apache.
+* **Arquitectura BFF en PHP 8.4+ / 8.5 puro** sin overhead de frameworks (~10 ms de arranque, < 20 MB por worker).
+* **Pipeline de Middlewares (`public/index.php`):**
+  $$\text{Request} \longrightarrow \text{CorsMiddleware} \longrightarrow \text{FileLoggerMiddleware} \longrightarrow \text{ErrorHandlerMiddleware} \longrightarrow \text{RateLimiterMiddleware} \longrightarrow \text{Router (JWT + Role)} \longrightarrow \text{Controller}$$
+* **Autenticación y Seguridad:**
+  * Turistas con Google OAuth validando `aud === GOOGLE_CLIENT_ID` (`401 TOKEN_GOOGLE_INVALIDO`).
+  * Personal con rate-limit de 5 fallos/15 min (`429 DEMASIADOS_INTENTOS`), JWT 12 h y fail-closed sin rol.
+  * `RoleMiddleware` valida estado vivo en cada petición; rutas legacy sin control de rol retiradas.
+* **Persistencia 100% vía Stored Procedures (`GRANT EXECUTE`-only):** `SchemaInspector` + `SpCrudAdapter` sobre los 127 SPs instalados en `huakipromo`, evitando errores `1142` y spam en logs.
+* **CORS Configurable:** `CorsMiddleware` y `public/index.php` restringen orígenes mediante `CORS_ALLOWED_ORIGINS` en producción.
+* **Errores Fatales Blindados:** con `APP_DEBUG=false` nunca se exponen `file`, `line` ni mensajes internos al cliente (se registran solo en `error_log`).
 
 ---
 
 ## 2. Puntos Fuertes
 
-| Punto Fuerte | Detalle y Beneficio |
+| Punto Fuerte | Beneficio |
 | :--- | :--- |
-| **🚀 Velocidad Extrema de Respuesta** | La API arranca en **5 a 15 ms** con un consumo inferior a **20 MB de RAM**. Puede despachar cientos de peticiones por segundo en hardware modesto. |
-| **🛡️ Aislamiento "Share-Nothing"** | Cada petición se atiende en su propio proceso/worker de Apache de forma aislada. No hay memoria global compartida que pueda corromperse ni bloqueos entre hilos. |
-| **🔌 Conexión Lazy a MySQL** | La base de datos no se conecta si la petición no la necesita (ej. peticiones OPTIONS, archivos estáticos o validaciones de token con error). |
-| **🔒 Cero Inyección SQL** | Al utilizar PDO con `PDO::ATTR_EMULATE_PREPARES => false` y delegar en `sp_*`, las consultas están 100% parametrizadas en el motor MySQL. |
-| **⚡ Rate Limiting Anti-Saturación** | `RateLimiterMiddleware` frena ataques de fuerza bruta o bucles infinitos en el frontend (120 req/min por IP con cabeceras estándar `X-RateLimit-*`). |
-| **📦 Deploy Automatizado Transparente** | Pipeline de GitHub Actions que corre linter de sintaxis, comprime `dist/` y despliega por FTP a cPanel con descompresión atómica vía webhook. |
-| **🔄 Resiliencia 503 ante Picos** | Si la base de datos alcanza su límite de conexiones, la API responde un `503 Service Unavailable` con `Retry-After: 3` en lugar de una pantalla blanca o error 500 no controlado. |
+| **Aislamiento Share-Nothing** | Cada petición HTTP corre en su worker Apache y libera la conexión PDO al finalizar. |
+| **Conexión Lazy a MySQL** | Peticiones `OPTIONS`, errores de validación/JWT y rutas inexistentes no abren conexión a BD. |
+| **Cero SQL directo en producción** | Respeta el principio de mínimo privilegio (`GRANT EXECUTE` de `huakiuser`) y evita inyección SQL (`ATTR_EMULATE_PREPARES => false`). |
+| **Logging preciso de HTTP 4xx** | `FileLoggerMiddleware` registra los códigos reales (`400`, `401`, `403`, `404`, `409`, `429`) en vez de marcarlos como `500`. |
+| **Cero avisos PHP 8.5** | Uso de `\Pdo\Mysql::ATTR_INIT_COMMAND` (`0` deprecaciones en PHP 8.5.12). |
+| **Rate Limiting + Resiliencia 503** | `RateLimiterMiddleware` (configurable vía `RATE_LIMIT_MAX_REQUESTS`, recomendado `300` en cPanel) y captura de saturación MySQL (`1203`/`1040`) devolviendo `503` con `Retry-After: 3`. |
+| **Locks de concurrencia en disco** | `LocalStore::withLock()` serializa emisión de cupones y confirmación de canjes evitando doble canje o stock negativo. |
 
 ---
 
-## 3. Puntos Débiles y Factores a Monitorear
+## 3. Factores a Monitorear en Producción
 
-| Punto Débil / Riesgo | Causa y Contexto | Mitigación Actual / Recomendada |
+| Factor | Contexto | Mitigación / Acción |
 | :--- | :--- | :--- |
-| **⚠️ Límite de conexiones en cPanel (`max_user_connections`)** | En hosting compartido cPanel, MySQL limita las conexiones concurrentes por usuario (frecuentemente entre 30 y 60). | **Mitigado:** Se activó caché HTTP de 1 hora en catálogos (evita el 80% de consultas) y respuesta resiliente `503` con reintento automático. A futuro: si el tráfico sube a miles simultáneos, solicitar al proveedor elevar `max_user_connections` a 150+. |
-| **🌐 Dependencia de Red en Login de Google** | Al hacer login con Google, la API hace una llamada saliente síncrona a `oauth2.googleapis.com`. Si la salida a internet del servidor cPanel es lenta, el worker de PHP espera esa respuesta. | **Mitigado:** Posee `CURLOPT_TIMEOUT => 7` para no congelar workers indefinidamente. Además, solo ocurre una vez en el login; luego el usuario usa el JWT propio de Wayki. |
-| **📄 Paginación en Memoria en `OfertasController`** | `sp_promociones_listar_publicas` trae todas las ofertas activas a un array PHP y luego hace `array_slice`. Con cientos de promociones, esto aumentará el uso de memoria por worker. | **Recomendación futura:** Modificar el SP de ofertas para que reciba `LIMIT` y `OFFSET` directamente en el motor MySQL. |
-| **💾 Almacenamiento de Rate Limiter en Disco Temporal** | El rate limiter usa archivos efímeros en `/tmp`. En servidores con discos lentos o entornos distribuidos (múltiples servidores web), no se comparte entre nodos. | **Estado:** Perfecto para un servidor único en cPanel. Si en el futuro se pasa a un clúster balanceado multi-servidor, convendría usar Redis o Memcached. |
-
----
-
-## 4. Mejoras de Resiliencia Implementadas
-
-1. **`RateLimiterMiddleware`:** Protege contra abusos y ráfagas concurrentes limitando a 120 peticiones por minuto por IP con cabeceras estándar `X-RateLimit-*`.
-2. **`FileLoggerMiddleware` sin contención:** Se eliminó el bloqueo `LOCK_EX` para evitar cuellos de botella de disco bajo concurrencia masiva, y se configuró rotación diaria automática (`app-YYYY-MM-DD.log`).
-3. **Caché HTTP en Catálogos (`withCache`):** `/categorias`, `/circuitos`, `/modalidades` y `/localidades` devuelven cabeceras `Cache-Control: public, max-age=3600` y `ETag`, reduciendo drásticamente las consultas a la base de datos.
-4. **Compresión GZIP en Apache (`mod_deflate`):** Respuestas JSON comprimidas en tránsito en `public/.htaccess`, reduciendo el tiempo de conexión y el ancho de banda.
-5. **Captura Resiliente de Saturación de BD (HTTP 503):** Captura de errores de saturación 1203/1040 de MySQL para que el cliente reintente sin fallar.
+| **Límite `max_user_connections` en cPanel** | Hosting compartido suele limitar conexiones simultáneas por usuario MySQL. | Caché HTTP de 1 h en catálogos (`Cache-Control: public, max-age=3600`) + respuesta `503` resiliente. |
+| **Agregación en memoria de `SpCrudAdapter`** | Los 127 SPs CRUD no tienen paginación ni reportes agregados en SQL; `SpCrudAdapter` compone en PHP. | Óptimo para volumen inicial/medio. Si el volumen crece a decenas de miles de cupones/canjes, instalar `sp_reportes`, `sp_promociones_catalogo` y `sp_canjes_listar` en MySQL — `SchemaInspector` los adoptará automáticamente sin cambiar código PHP. |
+| **Persistencia en `storage/` (`LocalStore`)** | `login_intentos`, `actividad`, metadata de usuarios e índices de media viven en el disco del hosting. | Confirmar permisos de escritura en `storage/` y `UPLOADS_DIR`, y no borrar `storage/` en deploys. En un escenario futuro multi-nodo, migrar esas tablas a MySQL. |
+| **Latencia saliente a Google OAuth** | `GoogleAuthService` consulta `oauth2.googleapis.com/tokeninfo` con timeout de 5 s. | Solo ocurre en el login inicial; durante los 30 días siguientes se valida el JWT local sin red externa. |
