@@ -42,8 +42,10 @@ jobs:
           mkdir -p upload_dir dist
           # Copiar archivos públicos a la raíz del artefacto que se extrae en waykipromo/api/
           cp -r public/* dist/
-          # Copiar código fuente y autoloader de dependencias
+          # Copiar código fuente, especificación OpenAPI y autoloader de dependencias
           cp -r src dist/src
+          mkdir -p dist/doc
+          cp doc/openapi.yaml dist/doc/openapi.yaml
           cp -r vendor dist/vendor
           cd dist
           zip -qr ../upload_dir/deploy.zip .

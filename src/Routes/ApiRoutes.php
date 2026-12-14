@@ -7,6 +7,7 @@ namespace App\Routes;
 use App\Controllers\AuthController;
 use App\Controllers\HealthController;
 use App\Controllers\LoginController;
+use App\Controllers\OpenApiController;
 use App\Controllers\ScannerController;
 use App\Core\Router\Router;
 use App\Middleware\JwtAuthMiddleware;
@@ -18,10 +19,12 @@ class ApiRoutes
      */
     public static function register(Router $router): void
     {
-        // 1. Healthcheck & Raíz (Público)
+        // 1. Healthcheck, Documentación OpenAPI y Raíz (Público)
         foreach (['/', '/health', '/salud', '/status', '/api', '/api/health', '/api/salud'] as $uri) {
             $router->get($uri, [HealthController::class, 'check']);
         }
+        $router->get('/openapi.yaml', [OpenApiController::class, 'spec']);
+        $router->get('/docs', [OpenApiController::class, 'ui']);
 
         // 2. WebApp Lector QR & Validador de Mostrador (Público)
         foreach (['/scanner', '/validador', '/mostrador', '/canje-qr'] as $scannerUri) {
@@ -41,6 +44,8 @@ class ApiRoutes
                 foreach (['/salud', '/health', '/status'] as $healthUri) {
                     $groupRouter->get($healthUri, [HealthController::class, 'check']);
                 }
+                $groupRouter->get('/openapi.yaml', [OpenApiController::class, 'spec']);
+                $groupRouter->get('/docs', [OpenApiController::class, 'ui']);
 
                 // Acceso a la webapp de scanner bajo prefijo de versión
                 foreach (['/scanner', '/validador', '/mostrador'] as $scannerUri) {

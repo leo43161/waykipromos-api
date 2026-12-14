@@ -9,6 +9,7 @@ Implementado en **PHP 8.4+ / 8.5 Puro**, bajo principios de **Clean Architecture
 
 | Documento | Descripción |
 | :--- | :--- |
+| 📄 [OpenAPI 3.0.3 (`openapi.yaml`)](openapi.yaml) | Especificación OpenAPI 3.0.3 completa, servida también en `GET /openapi.yaml` y Swagger UI en `GET /docs`. |
 | 📋 [Endpoints y Trazabilidad](ENDPOINTS_Y_TRAZABILIDAD.md) | Especificación actualizada de los **46 endpoints canónicos (Contrato v1)**, parámetros, DTOs, roles RBAC y códigos de error. |
 | 🚦 [Estado Operativo Sin SQL](PENDIENTES_SIN_SQL.md) | Diagnóstico real en vivo de `huakipromo` (`GRANT EXECUTE`, 127 SPs instalados), operación vía `SpCrudAdapter` + `LocalStore` y pendientes de datos/cPanel. |
 | 🗄️ [Matriz SPs huakipromo](MATRIZ_SP_EXISTENTES_HUAKIPROMO.md) | Mapeo de los procedimientos almacenados CRUD de la base contra el contrato v1. |

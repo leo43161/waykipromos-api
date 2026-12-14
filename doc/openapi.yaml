@@ -1,0 +1,1850 @@
+openapi: 3.0.3
+info:
+  title: API WaykiPromos (Wayki Promo · Tucumán Turismo)
+  version: 1.0.0
+  description: |
+    Contrato oficial **API v1** del backend REST/BFF de **Wayki Promo** (Ente Autárquico Tucumán Turismo).
+
+    - **Zona horaria:** `America/Argentina/Tucuman` (UTC-3). Todas las fechas/horas se devuelven en ISO-8601 (`-03:00`).
+    - **Prefijos equivalentes:** todos los endpoints están publicados bajo `/v1` y `/api/v1`.
+    - **Envelope estándar:** éxito `{ "ok": true, "data": ..., "meta"?: ... }` · error `{ "ok": false, "error": { "codigo", "mensaje", "detalles" } }`.
+    - **Autenticación:** JWT `HS256` vía cabecera `Authorization: Bearer <token>`.
+    - **Seguridad de roles:** `RoleMiddleware` valida el estado vivo de `turistas` y `usuarios`/`roles` en cada petición.
+  contact:
+    name: Ente Autárquico Tucumán Turismo · Equipo Técnico Wayki Promo
+servers:
+  - url: https://tucumanturismo.gob.ar/waykipromo/api/v1
+    description: Producción (cPanel)
+  - url: http://127.0.0.1:3001/v1
+    description: Desarrollo local (`composer start`)
+
+tags:
+  - name: Salud y Maestros
+    description: Diagnóstico de servicio y catálogos públicos (sin token)
+  - name: Catálogo Público
+    description: Promociones vigentes y opciones de encuesta (sin token)
+  - name: Autenticación
+    description: Ingreso de turistas (Google OAuth) y personal del panel (usuario/contraseña)
+  - name: Turista
+    description: Perfil, encuesta, cuponera y baja/anonimización (rol `turista`)
+  - name: Panel · Sesión y Resumen
+    description: Sesión activa, cambio de contraseña propia y resumen inicial
+  - name: Panel · Canjes
+    description: Pre-validación, confirmación atómica e historial en mostrador
+  - name: Panel · Promociones
+    description: Ciclo de vida e imágenes de promociones (`encargado`, `admin_ente`, `superadmin`)
+  - name: Panel · Comercios
+    description: Padrón de comercios adheridos, estado y logos
+  - name: Panel · Usuarios
+    description: Gestión del equipo de empleados/encargados/operadores
+  - name: Panel · Observatorio y Reportes
+    description: Visitantes, analítica provincial, auditoría de actividad y exportación CSV
+
+paths:
+  # ---------------------------------------------------------------------------
+  # Salud y Maestros (Públicos)
+  # ---------------------------------------------------------------------------
+  /salud:
+    get:
+      tags: [Salud y Maestros]
+      summary: Estado del servicio y conexión a base de datos
+      description: Aliases disponibles en `/health`, `/status` y en la raíz `/`.
+      responses:
+        '200':
+          description: Servicio operativo y conectado a `huakipromo`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkSalud'
+        '503':
+          description: Servicio degradado (base de datos desconectada)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkSalud'
+
+  /categorias:
+    get:
+      tags: [Salud y Maestros]
+      summary: Listar categorías de comercio
+      responses:
+        '200':
+          description: 'Categorías activas (Cache-Control: public, max-age=3600)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/IdNombre' }
+
+  /modalidades:
+    get:
+      tags: [Salud y Maestros]
+      summary: Listar modalidades de descuento
+      responses:
+        '200':
+          description: 'Modalidades activas (Cache-Control: public, max-age=3600)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Modalidad' }
+
+  /circuitos:
+    get:
+      tags: [Salud y Maestros]
+      summary: Listar circuitos turísticos de Tucumán
+      responses:
+        '200':
+          description: Circuitos activos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/IdNombre' }
+
+  /localidades:
+    get:
+      tags: [Salud y Maestros]
+      summary: Listar localidades
+      parameters:
+        - name: provincia_id
+          in: query
+          schema: { type: integer, default: 1 }
+          description: Filtra por provincia (por defecto `1` = Tucumán)
+        - name: circuito_id
+          in: query
+          schema: { type: integer }
+          description: Filtra por circuito turístico
+      responses:
+        '200':
+          description: Localidades activas ordenadas alfabéticamente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, example: 86 }
+                        nombre: { type: string, example: 'Tafí del Valle' }
+                        circuito_id: { type: integer, nullable: true, example: 3 }
+
+  /encuesta/opciones:
+    get:
+      tags: [Catálogo Público]
+      summary: Opciones maestras para la encuesta del turista
+      responses:
+        '200':
+          description: Las 7 listas de opciones de la encuesta
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/EncuestaOpciones' }
+
+  # ---------------------------------------------------------------------------
+  # Catálogo Público de Promociones
+  # ---------------------------------------------------------------------------
+  /promociones:
+    get:
+      tags: [Catálogo Público]
+      summary: Listar promociones públicas vigentes con cupos disponibles
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - name: categoria_id
+          in: query
+          schema: { type: integer }
+        - name: localidad_id
+          in: query
+          schema: { type: integer }
+        - name: circuito_id
+          in: query
+          schema: { type: integer }
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+        - name: modalidad_id
+          in: query
+          schema: { type: integer }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+          description: Búsqueda por título, descripción, comercio o localidad
+      responses:
+        '200':
+          description: Listado paginado de promociones públicas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Promocion' }
+                  meta: { $ref: '#/components/schemas/MetaPaginacion' }
+
+  /promociones/{id}:
+    get:
+      tags: [Catálogo Público]
+      summary: Ficha detallada de una promoción pública
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Ficha completa de la promoción (incluye datos de contacto del comercio y circuito)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/PromocionFicha' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ---------------------------------------------------------------------------
+  # Autenticación
+  # ---------------------------------------------------------------------------
+  /auth/google:
+    post:
+      tags: [Autenticación]
+      summary: Ingreso de turista con Google ID Token
+      description: Valida firma, vigencia y audiencia (`aud === GOOGLE_CLIENT_ID`). Emite JWT con vigencia de 30 días.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id_token:
+                  type: string
+                  description: Google ID Token (también se acepta alias `credential`)
+                credential:
+                  type: string
+      responses:
+        '200':
+          description: Sesión de turista creada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      token: { type: string }
+                      turista:
+                        type: object
+                        properties:
+                          id: { type: integer }
+                          email: { type: string, format: email }
+                          nombre: { type: string }
+                          apellido: { type: string }
+                          foto_url: { type: string }
+                          rol: { type: string, example: turista }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Token de Google ausente, inválido, vencido o con `aud` incorrecto (`TOKEN_GOOGLE_INVALIDO`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: Cuenta de turista suspendida (`TURISTA_SUSPENDIDO`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Ingreso de personal del panel (usuario y contraseña)
+      description: Límite de 5 intentos fallidos por usuario (o 20 por IP) cada 15 minutos (`429 DEMASIADOS_INTENTOS`). Emite JWT de 12 horas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usuario, password]
+              properties:
+                usuario:
+                  type: string
+                  example: admin
+                  description: Nombre de usuario (también acepta alias `nombreu` o `email`)
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Sesión iniciada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      token: { type: string }
+                      expira_el: { type: string, format: date-time }
+                      usuario: { $ref: '#/components/schemas/UsuarioSesion' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Credenciales inválidas (`CREDENCIALES_INVALIDAS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: Usuario bloqueado (`USUARIO_BLOQUEADO`) o sin rol asignado (`ROL_NO_AUTORIZADO`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: Demasiados intentos fallidos (`DEMASIADOS_INTENTOS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  # ---------------------------------------------------------------------------
+  # App del Turista (rol: turista)
+  # ---------------------------------------------------------------------------
+  /turista/perfil:
+    get:
+      tags: [Turista]
+      summary: Perfil del turista autenticado
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Datos personales, estado de encuesta y conteo de cupones
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/TuristaPerfil' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /turista/cuenta:
+    delete:
+      tags: [Turista]
+      summary: Baja y anonimización de la cuenta del turista
+      description: Borra datos personales, anula cupones `EMITIDO` y restituye los cupos a las promociones.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Cuenta anonimizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkMensaje' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /turista/encuesta:
+    get:
+      tags: [Turista]
+      summary: Consultar respuestas de encuesta del turista
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 'Respuestas guardadas (data: null si todavía no respondió)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/EncuestaRespuesta'
+                    nullable: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Turista]
+      summary: Guardar o actualizar encuesta del turista
+      description: Debe enviarse exactamente uno entre `provincia_id` (residente en Argentina) y `pais_id` (extranjero).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EncuestaInput' }
+      responses:
+        '200':
+          description: Encuesta guardada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/EncuestaRespuesta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /turista/cupones:
+    get:
+      tags: [Turista]
+      summary: Listar cuponera del turista
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Cupones del turista (`VENCIDO` calculado dinámicamente al leer)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CuponTurista' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Turista]
+      summary: Emitir / guardar un cupón
+      description: Requiere haber respondido la encuesta (`409 ENCUESTA_PENDIENTE`). Si el turista ya tenía un cupón para esa promoción, responde `200` con el mismo cupón (idempotente).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [promocion_id]
+              properties:
+                promocion_id: { type: integer, example: 1 }
+      responses:
+        '201':
+          description: Cupón emitido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/CuponTurista' }
+        '200':
+          description: El turista ya poseía un cupón para esta promoción (idempotente)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/CuponTurista' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`ENCUESTA_PENDIENTE`, `PROMOCION_NO_DISPONIBLE` o `STOCK_AGOTADO`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /turista/cupones/{codigo}:
+    get:
+      tags: [Turista]
+      summary: Ver detalle de un cupón del turista
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: codigo
+          in: path
+          required: true
+          schema: { type: string, example: W9BDSXB }
+      responses:
+        '200':
+          description: Ficha del cupón
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/CuponTurista' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------------------
+  # Panel: Sesión y Resumen
+  # ---------------------------------------------------------------------------
+  /panel/sesion:
+    get:
+      tags: [Panel · Sesión y Resumen]
+      summary: Obtener datos actualizados de la sesión del personal
+      description: Roles permitidos `empleado`, `encargado`, `admin_ente`, `superadmin`. Incluye `comercio.motivo_estado`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Sesión activa
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/UsuarioSesion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /panel/password:
+    put:
+      tags: [Panel · Sesión y Resumen]
+      summary: Cambiar contraseña propia
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actual, nueva]
+              properties:
+                actual: { type: string, format: password }
+                nueva: { type: string, format: password, minLength: 10 }
+      responses:
+        '200':
+          description: Contraseña actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkMensaje' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /panel/resumen:
+    get:
+      tags: [Panel · Sesión y Resumen]
+      summary: Dashboard inicial adaptado al rol
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: KPIs de inicio (`empleado` ve sus canjes de hoy; `encargado`/`admin_ente` ven período, totales, serie, top promociones, categorías y actividad)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------------------------------------------------------------------------
+  # Panel: Canjes en Mostrador
+  # ---------------------------------------------------------------------------
+  /panel/canjes/validar:
+    post:
+      tags: [Panel · Canjes]
+      summary: Pre-validar un cupón en mostrador (sin canjear)
+      description: Roles permitidos `empleado`, `encargado`, `superadmin`. Evalúa pertenencia al comercio, estado, vigencia, día de la semana y horario en Tucumán.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [codigo]
+              properties:
+                codigo: { type: string, example: W9BDSXB, description: 'Normaliza minúsculas, espacios y guiones (también acepta alias `qr_hash`)' }
+      responses:
+        '200':
+          description: Cupón válido listo para confirmar (incluye `promocion.imagen_url`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/CanjeValidado' }
+        '403':
+          description: Cupón de otro comercio (`CUPON_OTRO_COMERCIO`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: Código inexistente (`CUPON_INEXISTENTE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: '`CUPON_YA_CANJEADO`, `CUPON_VENCIDO`, `CUPON_ANULADO`, `COMERCIO_SUSPENDIDO`, `FUERA_DE_DIA` o `FUERA_DE_HORARIO`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /panel/canjes:
+    post:
+      tags: [Panel · Canjes]
+      summary: Confirmar canje de cupón (atómico)
+      description: Roles permitidos `empleado`, `encargado`, `superadmin`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [codigo]
+              properties:
+                codigo: { type: string, example: W9BDSXB }
+                observaciones: { type: string, maxLength: 500 }
+      responses:
+        '201':
+          description: Canje registrado (incluye `promocion.imagen_url`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    allOf:
+                      - type: object
+                        properties:
+                          canje_id: { type: integer }
+                          canjeado_el: { type: string, format: date-time }
+                      - $ref: '#/components/schemas/CanjeValidado'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Conflicto de canje (`CUPON_YA_CANJEADO`, `CUPON_VENCIDO`, etc.)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+    get:
+      tags: [Panel · Canjes]
+      summary: Listar historial de canjes
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+        - name: usuario_id
+          in: query
+          schema: { type: integer }
+        - name: promocion_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Listado paginado de canjes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CanjeItem' }
+                  meta: { $ref: '#/components/schemas/MetaPaginacion' }
+
+  # ---------------------------------------------------------------------------
+  # Panel: Promociones e Imágenes
+  # ---------------------------------------------------------------------------
+  /panel/promociones:
+    get:
+      tags: [Panel · Promociones]
+      summary: Listar promociones de gestión
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+        - name: estado
+          in: query
+          schema: { type: string, enum: [BORRADOR, PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
+        - name: categoria_id
+          in: query
+          schema: { type: integer }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Listado paginado de promociones del comercio o provincial
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PromocionPanel' }
+                  meta: { $ref: '#/components/schemas/MetaPaginacion' }
+    post:
+      tags: [Panel · Promociones]
+      summary: Crear una promoción
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PromocionInput' }
+      responses:
+        '201':
+          description: Promoción creada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/PromocionPanel' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /panel/promociones/{id}:
+    get:
+      tags: [Panel · Promociones]
+      summary: Ver detalle de una promoción en gestión
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Detalle de promoción
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/PromocionPanel' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Panel · Promociones]
+      summary: Editar una promoción
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PromocionInput' }
+      responses:
+        '200':
+          description: Promoción actualizada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/PromocionPanel' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Promoción cerrada (`PROMOCION_CERRADA`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /panel/promociones/{id}/estado:
+    patch:
+      tags: [Panel · Promociones]
+      summary: Cambiar estado de una promoción
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
+                motivo: { type: string }
+      responses:
+        '200':
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/PromocionPanel' }
+        '409':
+          description: Transición inválida (`TRANSICION_INVALIDA`) o requisitos incumplidos (`NO_SE_PUEDE_PUBLICAR`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /panel/promociones/{id}/imagen:
+    post:
+      tags: [Panel · Promociones]
+      summary: Subir o reemplazar imagen de promoción
+      description: Convierte a WebP (ancho máx. 1200 px, peso máx. 2 MB). Formatos aceptados JPG, PNG, WebP.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [imagen]
+              properties:
+                imagen: { type: string, format: binary }
+      responses:
+        '200':
+          description: Imagen guardada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      imagen_url: { type: string, format: uri }
+        '413':
+          description: Archivo mayor a 2 MB (`ARCHIVO_MUY_GRANDE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '415':
+          description: Formato no soportado (`FORMATO_NO_SOPORTADO`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+    delete:
+      tags: [Panel · Promociones]
+      summary: Quitar imagen de promoción
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Imagen eliminada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      imagen_url: { type: string, nullable: true, example: null }
+
+  # ---------------------------------------------------------------------------
+  # Panel: Comercios y Logos
+  # ---------------------------------------------------------------------------
+  /panel/comercios:
+    get:
+      tags: [Panel · Comercios]
+      summary: Listar padrón de comercios (`admin_ente`, `superadmin`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: estado
+          in: query
+          schema: { type: string, enum: [AUTORIZADO, SUSPENDIDO, PENDIENTE, RECHAZADO] }
+        - name: categoria_id
+          in: query
+          schema: { type: integer }
+        - name: localidad_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Padrón paginado de comercios con métricas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ComercioPanel' }
+                  meta: { $ref: '#/components/schemas/MetaPaginacion' }
+    post:
+      tags: [Panel · Comercios]
+      summary: Dar de alta un comercio (`admin_ente`, `superadmin`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ComercioInput' }
+      responses:
+        '201':
+          description: Comercio creado en estado `AUTORIZADO`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/ComercioPanel' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /panel/comercios/{id}:
+    get:
+      tags: [Panel · Comercios]
+      summary: Ver detalle de un comercio
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Detalle del comercio
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/ComercioPanel' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Panel · Comercios]
+      summary: Editar datos de un comercio
+      description: El `encargado` solo puede modificar `direccion`, `email_contacto` y `telefono_contacto`; `admin_ente`/`superadmin` editan todos los campos.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ComercioInput' }
+      responses:
+        '200':
+          description: Comercio actualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/ComercioPanel' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /panel/comercios/{id}/estado:
+    patch:
+      tags: [Panel · Comercios]
+      summary: Autorizar o suspender un comercio (`admin_ente`, `superadmin`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [AUTORIZADO, SUSPENDIDO] }
+                motivo: { type: string, description: 'Obligatorio (≥ 5 caracteres) al suspender' }
+      responses:
+        '200':
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/ComercioPanel' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /panel/comercios/{id}/logo:
+    post:
+      tags: [Panel · Comercios]
+      summary: Subir o reemplazar logo de comercio
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [imagen]
+              properties:
+                imagen: { type: string, format: binary }
+      responses:
+        '200':
+          description: Logo guardado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      logo_url: { type: string, format: uri }
+    delete:
+      tags: [Panel · Comercios]
+      summary: Eliminar logo de comercio
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Logo eliminado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      logo_url: { type: string, nullable: true, example: null }
+
+  # ---------------------------------------------------------------------------
+  # Panel: Usuarios (Equipo)
+  # ---------------------------------------------------------------------------
+  /panel/usuarios:
+    get:
+      tags: [Panel · Usuarios]
+      summary: Listar usuarios del equipo
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+        - name: rol
+          in: query
+          schema: { type: string, enum: [superadmin, admin_ente, encargado, empleado] }
+        - name: estado
+          in: query
+          schema: { type: string, enum: [ACTIVO, BLOQUEADO, BAJA] }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Listado paginado de usuarios
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/UsuarioPanel' }
+                  meta: { $ref: '#/components/schemas/MetaPaginacion' }
+    post:
+      tags: [Panel · Usuarios]
+      summary: Crear usuario del panel
+      description: Si se omite `password`, genera `password_temporal` de 12 caracteres y la devuelve una única vez en la respuesta.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usuario, nombre, rol]
+              properties:
+                usuario: { type: string, minLength: 3, maxLength: 100, pattern: '^[a-z0-9._-]+$' }
+                nombre: { type: string, minLength: 3 }
+                email: { type: string, format: email, nullable: true }
+                telefono: { type: string, nullable: true }
+                rol: { type: string, enum: [superadmin, admin_ente, encargado, empleado] }
+                comercio_id: { type: integer, nullable: true }
+                password: { type: string, format: password, minLength: 10 }
+      responses:
+        '201':
+          description: Usuario creado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/UsuarioPanel'
+                      - type: object
+                        properties:
+                          password_temporal: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Nombre de usuario duplicado (`USUARIO_REPETIDO`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /panel/usuarios/{id}:
+    put:
+      tags: [Panel · Usuarios]
+      summary: Editar usuario del equipo
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre: { type: string }
+                email: { type: string, format: email, nullable: true }
+                telefono: { type: string, nullable: true }
+                rol: { type: string, enum: [superadmin, admin_ente, encargado, empleado] }
+      responses:
+        '200':
+          description: Usuario actualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/UsuarioPanel' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /panel/usuarios/{id}/estado:
+    patch:
+      tags: [Panel · Usuarios]
+      summary: Cambiar estado de usuario (`ACTIVO`, `BLOQUEADO`, `BAJA`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [ACTIVO, BLOQUEADO, BAJA] }
+      responses:
+        '200':
+          description: Estado actualizado (los bloqueos aplican al instante)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/UsuarioPanel' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /panel/usuarios/{id}/password:
+    post:
+      tags: [Panel · Usuarios]
+      summary: Generar nueva contraseña temporal para un usuario del equipo
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Contraseña temporal generada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      password_temporal: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------------------
+  # Panel: Observatorio, Reportes, Actividad y Exportación
+  # ---------------------------------------------------------------------------
+  /panel/visitantes:
+    get:
+      tags: [Panel · Observatorio y Reportes]
+      summary: Listar visitantes registrados (`admin_ente`, `superadmin`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: provincia_id
+          in: query
+          schema: { type: integer }
+        - name: pais_id
+          in: query
+          schema: { type: integer }
+        - name: rango_edad_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Listado paginado de visitantes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Visitante' }
+                  meta: { $ref: '#/components/schemas/MetaPaginacion' }
+
+  /panel/visitantes/{id}:
+    get:
+      tags: [Panel · Observatorio y Reportes]
+      summary: Ficha detallada de un visitante (`admin_ente`, `superadmin`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Ficha del visitante
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data: { $ref: '#/components/schemas/Visitante' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /panel/reportes:
+    get:
+      tags: [Panel · Observatorio y Reportes]
+      summary: Reportes analíticos provinciales (`admin_ente`, `superadmin`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+        - name: categoria_id
+          in: query
+          schema: { type: integer }
+        - name: localidad_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Totales, serie diaria y desgloses por categoría, localidad, comercio, promoción y demografía
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      periodo:
+                        type: object
+                        properties:
+                          desde: { type: string, format: date }
+                          hasta: { type: string, format: date }
+                      totales:
+                        type: object
+                        properties:
+                          visitantes: { type: integer }
+                          emitidos: { type: integer }
+                          canjeados: { type: integer }
+                          promociones_activas: { type: integer }
+                          comercios_activos: { type: integer }
+                          tasa_canje: { type: number }
+                      serie:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            fecha: { type: string, format: date }
+                            emitidos: { type: integer }
+                            canjeados: { type: integer }
+                      grupos:
+                        type: object
+                        additionalProperties:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: { type: integer }
+                              etiqueta: { type: string }
+                              cantidad: { type: integer }
+                              canjeados: { type: integer }
+
+  /panel/actividad:
+    get:
+      tags: [Panel · Observatorio y Reportes]
+      summary: Bitácora de actividad (`encargado`, `admin_ente`, `superadmin`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+        - name: usuario_id
+          in: query
+          schema: { type: integer }
+        - name: accion
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Eventos de auditoría paginados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ActividadItem' }
+                  meta: { $ref: '#/components/schemas/MetaPaginacion' }
+
+  /panel/exportar/{recurso}:
+    get:
+      tags: [Panel · Observatorio y Reportes]
+      summary: Exportar recurso a CSV (UTF-8 con BOM, separador `;`)
+      description: Permisos por recurso — `canjes` (todos), `promociones`/`actividad` (`encargado`+), `visitantes`/`comercios`/`reportes` (`admin_ente`+).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: recurso
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [canjes, promociones, actividad, visitantes, comercios, reportes]
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: comercio_id
+          in: query
+          schema: { type: integer }
+        - name: categoria_id
+          in: query
+          schema: { type: integer }
+        - name: localidad_id
+          in: query
+          schema: { type: integer }
+        - name: estado
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Archivo CSV descargable
+          content:
+            text/csv:
+              schema: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    Pagina:
+      name: pagina
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limite:
+      name: limite
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Desde:
+      name: desde
+      in: query
+      schema: { type: string, format: date }
+      description: Fecha inicial `YYYY-MM-DD` (default últimos 30 días, rango máximo 1 año)
+    Hasta:
+      name: hasta
+      in: query
+      schema: { type: string, format: date }
+      description: Fecha final `YYYY-MM-DD`
+
+  responses:
+    ValidationError:
+      description: Error de validación (`400`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthorized:
+      description: Token ausente, inválido o sesión terminada (`401`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: Sin permisos para el rol o recurso (`403`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Recurso inexistente o fuera del comercio del usuario (`404`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    IdNombre:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+
+    Modalidad:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string, example: '2x1' }
+        tipo: { type: string, enum: [PROMOCION, PORCENTAJE, IMPORTE, PERSONALIZADO] }
+        valor: { type: number, nullable: true, example: 20 }
+
+    Horario:
+      type: object
+      nullable: true
+      properties:
+        desde: { type: string, example: '12:00' }
+        hasta: { type: string, example: '15:30' }
+
+    MetaPaginacion:
+      type: object
+      properties:
+        pagina: { type: integer, example: 1 }
+        limite: { type: integer, example: 20 }
+        total: { type: integer, example: 42 }
+
+    OkMensaje:
+      type: object
+      properties:
+        ok: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            mensaje: { type: string }
+
+    OkSalud:
+      type: object
+      properties:
+        ok: { type: boolean }
+        data:
+          type: object
+          properties:
+            servicio: { type: string, example: 'API REST WaykiPromos' }
+            version: { type: string, example: '1.0.0' }
+            estado: { type: string, example: operativo }
+            php: { type: string, example: '8.5.12' }
+            hora: { type: string }
+            base_de_datos:
+              type: object
+              properties:
+                esquema: { type: string, example: huakipromo }
+                estado: { type: string, example: conectada }
+                error: { type: string, nullable: true }
+
+    ErrorResponse:
+      type: object
+      properties:
+        ok: { type: boolean, example: false }
+        error:
+          type: object
+          properties:
+            codigo: { type: string, example: VALIDACION }
+            mensaje: { type: string }
+            detalles: { nullable: true }
+
+    Promocion:
+      type: object
+      properties:
+        id: { type: integer }
+        titulo: { type: string }
+        descripcion_corta: { type: string }
+        comercio:
+          type: object
+          properties:
+            id: { type: integer }
+            nombre: { type: string }
+            lugar: { type: string }
+        categoria: { $ref: '#/components/schemas/IdNombre' }
+        descuento_visual: { type: string, example: '2×1' }
+        fecha_desde: { type: string, format: date }
+        fecha_hasta: { type: string, format: date }
+        dias_validos:
+          type: array
+          nullable: true
+          items: { type: string, enum: [LUN, MAR, MIE, JUE, VIE, SAB, DOM] }
+        horario: { $ref: '#/components/schemas/Horario' }
+        cupos_disponibles: { type: integer }
+        cupos_totales: { type: integer }
+        imagen_url: { type: string, format: uri, nullable: true }
+        destacada: { type: boolean }
+
+    PromocionFicha:
+      allOf:
+        - $ref: '#/components/schemas/Promocion'
+        - type: object
+          properties:
+            descripcion: { type: string, nullable: true }
+            condiciones: { type: string, nullable: true }
+            comercio:
+              type: object
+              properties:
+                id: { type: integer }
+                nombre: { type: string }
+                lugar: { type: string }
+                direccion: { type: string, nullable: true }
+                telefono: { type: string, nullable: true }
+                logo_url: { type: string, format: uri, nullable: true }
+            circuito:
+              allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+              nullable: true
+
+    PromocionPanel:
+      allOf:
+        - $ref: '#/components/schemas/Promocion'
+        - type: object
+          properties:
+            estado: { type: string, enum: [BORRADOR, PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
+            publica: { type: boolean }
+            descripcion: { type: string, nullable: true }
+            condiciones: { type: string, nullable: true }
+            modalidad: { $ref: '#/components/schemas/Modalidad' }
+            modalidad_personalizada: { type: string, nullable: true }
+            cupos_emitidos: { type: integer }
+            cupos_canjeados: { type: integer }
+            creado_por: { $ref: '#/components/schemas/IdNombre' }
+            creado_el: { type: string, format: date-time, nullable: true }
+            actualizado_el: { type: string, format: date-time, nullable: true }
+
+    PromocionInput:
+      type: object
+      required: [titulo, modalidad_id, fecha_desde, fecha_hasta, cupos_totales]
+      properties:
+        comercio_id: { type: integer, description: 'Requerido cuando crea el Ente; automático para encargado' }
+        titulo: { type: string, minLength: 3, maxLength: 180 }
+        descripcion: { type: string, maxLength: 2000, nullable: true }
+        condiciones: { type: string, maxLength: 2000, nullable: true }
+        modalidad_id: { type: integer }
+        modalidad_personalizada: { type: string, nullable: true }
+        fecha_desde: { type: string, format: date }
+        fecha_hasta: { type: string, format: date }
+        dias_validos:
+          type: array
+          nullable: true
+          items: { type: string, enum: [LUN, MAR, MIE, JUE, VIE, SAB, DOM] }
+        horario: { $ref: '#/components/schemas/Horario' }
+        cupos_totales: { type: integer, minimum: 1, maximum: 100000 }
+        categoria_id: { type: integer, nullable: true }
+        destacada: { type: boolean, description: 'Solo Ente (`admin_ente`/`superadmin`)' }
+        estado: { type: string, enum: [BORRADOR, PUBLICADA] }
+
+    EncuestaOpciones:
+      type: object
+      properties:
+        rangos_edad: { type: array, items: { $ref: '#/components/schemas/IdNombre' } }
+        duraciones: { type: array, items: { $ref: '#/components/schemas/IdNombre' } }
+        motivos: { type: array, items: { $ref: '#/components/schemas/IdNombre' } }
+        companias: { type: array, items: { $ref: '#/components/schemas/IdNombre' } }
+        medios: { type: array, items: { $ref: '#/components/schemas/IdNombre' } }
+        provincias: { type: array, items: { $ref: '#/components/schemas/IdNombre' } }
+        paises: { type: array, items: { $ref: '#/components/schemas/IdNombre' } }
+
+    EncuestaInput:
+      type: object
+      required: [rango_edad_id, duracion_id, motivo_id, compania_id, medio_id]
+      properties:
+        rango_edad_id: { type: integer }
+        duracion_id: { type: integer }
+        motivo_id: { type: integer }
+        compania_id: { type: integer }
+        medio_id: { type: integer }
+        provincia_id: { type: integer, nullable: true, description: 'Enviar solo si reside en Argentina' }
+        pais_id: { type: integer, nullable: true, description: 'Enviar solo si reside fuera de Argentina' }
+
+    EncuestaRespuesta:
+      type: object
+      properties:
+        respondida_el: { type: string, format: date-time, nullable: true }
+        rango_edad: { $ref: '#/components/schemas/IdNombre' }
+        duracion: { $ref: '#/components/schemas/IdNombre' }
+        motivo: { $ref: '#/components/schemas/IdNombre' }
+        compania: { $ref: '#/components/schemas/IdNombre' }
+        medio: { $ref: '#/components/schemas/IdNombre' }
+        provincia:
+          allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+          nullable: true
+        pais:
+          allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+          nullable: true
+
+    TuristaPerfil:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string, nullable: true }
+        apellido: { type: string, nullable: true }
+        nombre_completo: { type: string }
+        email: { type: string, format: email }
+        foto_url: { type: string, nullable: true }
+        creado_el: { type: string, format: date-time, nullable: true }
+        encuesta_respondida: { type: boolean }
+        cupones:
+          type: object
+          properties:
+            para_usar: { type: integer }
+            usados: { type: integer }
+            vencidos: { type: integer }
+
+    CuponTurista:
+      type: object
+      properties:
+        codigo: { type: string, example: W9BDSXB }
+        estado: { type: string, enum: [EMITIDO, CANJEADO, VENCIDO, ANULADO] }
+        emitido_el: { type: string, format: date-time, nullable: true }
+        vence_el: { type: string, format: date-time, nullable: true }
+        canjeado_el: { type: string, format: date-time, nullable: true }
+        promocion: { $ref: '#/components/schemas/Promocion' }
+
+    UsuarioSesion:
+      type: object
+      properties:
+        id: { type: integer }
+        usuario: { type: string }
+        nombre: { type: string }
+        email: { type: string, format: email, nullable: true }
+        rol: { type: string, enum: [superadmin, admin_ente, encargado, empleado] }
+        comercio:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer }
+            nombre: { type: string }
+            estado: { type: string, enum: [AUTORIZADO, SUSPENDIDO, PENDIENTE, RECHAZADO] }
+            motivo_estado: { type: string, nullable: true }
+        ultimo_acceso: { type: string, format: date-time, nullable: true }
+
+    CanjeValidado:
+      type: object
+      properties:
+        cupon:
+          type: object
+          properties:
+            codigo: { type: string, example: W9BDSXB }
+            estado: { type: string }
+            emitido_el: { type: string, format: date-time, nullable: true }
+            vence_el: { type: string, format: date-time, nullable: true }
+        promocion:
+          type: object
+          properties:
+            id: { type: integer }
+            titulo: { type: string }
+            descuento_visual: { type: string }
+            condiciones: { type: string, nullable: true }
+            dias_validos:
+              type: array
+              nullable: true
+              items: { type: string }
+            horario: { $ref: '#/components/schemas/Horario' }
+            imagen_url: { type: string, format: uri, nullable: true }
+        turista:
+          type: object
+          properties:
+            nombre: { type: string }
+
+    CanjeItem:
+      type: object
+      properties:
+        id: { type: integer }
+        canjeado_el: { type: string, format: date-time, nullable: true }
+        codigo: { type: string }
+        promocion:
+          type: object
+          properties:
+            id: { type: integer }
+            titulo: { type: string }
+            descuento_visual: { type: string }
+        comercio: { $ref: '#/components/schemas/IdNombre' }
+        turista:
+          type: object
+          properties:
+            nombre: { type: string }
+        usuario: { $ref: '#/components/schemas/IdNombre' }
+        observaciones: { type: string, nullable: true }
+
+    ComercioInput:
+      type: object
+      required: [nombre, categoria_id, direccion, localidad_id]
+      properties:
+        nombre: { type: string, minLength: 2, maxLength: 180 }
+        categoria_id: { type: integer }
+        direccion: { type: string }
+        localidad_id: { type: integer }
+        email_contacto: { type: string, format: email, nullable: true }
+        telefono_contacto: { type: string, nullable: true }
+
+    ComercioPanel:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        categoria: { $ref: '#/components/schemas/IdNombre' }
+        direccion: { type: string }
+        localidad: { $ref: '#/components/schemas/IdNombre' }
+        circuito:
+          allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+          nullable: true
+        email_contacto: { type: string, nullable: true }
+        telefono_contacto: { type: string, nullable: true }
+        logo_url: { type: string, format: uri, nullable: true }
+        estado: { type: string, enum: [AUTORIZADO, SUSPENDIDO, PENDIENTE, RECHAZADO] }
+        motivo_estado: { type: string, nullable: true }
+        autorizado_el: { type: string, format: date-time, nullable: true }
+        creado_el: { type: string, format: date-time, nullable: true }
+        numeros:
+          type: object
+          properties:
+            promociones_publicadas: { type: integer }
+            usuarios_activos: { type: integer }
+            cupones_emitidos: { type: integer }
+            cupones_canjeados: { type: integer }
+
+    UsuarioPanel:
+      type: object
+      properties:
+        id: { type: integer }
+        usuario: { type: string }
+        nombre: { type: string }
+        email: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+        rol: { type: string }
+        estado: { type: string, enum: [ACTIVO, BLOQUEADO, BAJA] }
+        comercio:
+          allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+          nullable: true
+        ultimo_acceso: { type: string, format: date-time, nullable: true }
+        creado_el: { type: string, format: date-time, nullable: true }
+
+    Visitante:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        procedencia: { type: string }
+        provincia:
+          allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+          nullable: true
+        pais:
+          allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+          nullable: true
+        rango_edad: { type: string, nullable: true }
+        duracion: { type: string, nullable: true }
+        motivo: { type: string, nullable: true }
+        compania: { type: string, nullable: true }
+        medio: { type: string, nullable: true }
+        cupones_emitidos: { type: integer }
+        cupones_canjeados: { type: integer }
+        registrado_el: { type: string, format: date-time, nullable: true }
+        ultimo_acceso: { type: string, format: date-time, nullable: true }
+
+    ActividadItem:
+      type: object
+      properties:
+        id: { type: integer }
+        ocurrido_el: { type: string, format: date-time, nullable: true }
+        accion: { type: string }
+        descripcion: { type: string }
+        usuario:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer }
+            nombre: { type: string }
+            rol: { type: string }
+        comercio:
+          allOf: [{ $ref: '#/components/schemas/IdNombre' }]
+          nullable: true
+        entidad:
+          type: object
+          nullable: true
+          properties:
+            tipo: { type: string }
+            id: { type: integer }

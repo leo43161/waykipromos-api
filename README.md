@@ -78,6 +78,8 @@ Ver el detalle completo de parámetros, DTOs y códigos de error en [doc/ENDPOIN
 | Método | Endpoint | Descripción |
 | :---: | :--- | :--- |
 | `GET` | `/v1/salud` *(alias `/health`, `/status`)* | Estado del servicio y ping a `huakipromo` |
+| `GET` | `/openapi.yaml` *(también `/v1/openapi.yaml`)* | Especificación oficial OpenAPI 3.0.3 (`application/yaml`) |
+| `GET` | `/docs` *(también `/v1/docs`)* | Documentación interactiva Swagger UI |
 | `GET` | `/v1/categorias` | Categorías de comercios |
 | `GET` | `/v1/modalidades` | Modalidades de descuento (`2x1`, `10%`, `Personalizado`, etc.) |
 | `GET` | `/v1/circuitos` | Circuitos turísticos de Tucumán |
