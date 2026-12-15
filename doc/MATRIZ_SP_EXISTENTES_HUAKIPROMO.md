@@ -63,8 +63,8 @@
 | Endpoint | SPs Instalados Usados | Estado |
 | :--- | :--- | :---: |
 | `GET /panel/comercios` y `/:id` | `sp_comercios_obtener` + maestros + métricas vía `sp_promociones_obtener`, `sp_usuarios_obtener`, `sp_cupones_obtener` | 🟢 Implementado y verificado |
-| `POST /panel/comercios` | `sp_comercios_crear` (8 IN + 1 OUT) + `sp_comercios_actualizar` (12 IN → `AUTORIZADO`) | 🟢 Implementado *(requiere categorías)* |
-| `PUT /panel/comercios/:id` y `PATCH /estado` | `sp_comercios_actualizar` (12 IN) | 🟢 Implementado |
+| `POST /panel/comercios` | `sp_comercios_crear` (9 IN con `p_cuit` + 1 OUT) + `sp_comercios_actualizar` (12 IN → `AUTORIZADO`) | 🟢 Implementado *(requiere categorías)* |
+| `PUT /panel/comercios/:id` y `PATCH /estado` | `sp_comercios_actualizar` (12 IN; detecta automáticamente `p_cuit` si se agrega al SP) | 🟢 Implementado |
 | `POST/DELETE /panel/comercios/:id/logo` | GD WebP en `UPLOADS_DIR` + índice en `LocalStore` | 🟢 Implementado |
 
 ### Módulo 7: Panel — Equipo de Usuarios (5 endpoints)

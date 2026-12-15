@@ -120,7 +120,7 @@ Guía de verificación y homologación técnica actualizada al **Contrato v1** (
 
 ## 🏛️ BLOQUE 3: Administración Ente Turismo (Rol: `admin_ente` / `superadmin`)
 
-- [ ] **TC-ADM-01: Padrón de Comercios** — `GET/POST /panel/comercios`, `GET/PUT /panel/comercios/{id}`, `PATCH /panel/comercios/{id}/estado` (`AUTORIZADO` | `SUSPENDIDO` con `motivo` ≥ 5 chars), `POST/DELETE /panel/comercios/{id}/logo`.
+- [ ] **TC-ADM-01: Padrón de Comercios** — `GET/POST /panel/comercios` (`cuit` obligatorio de 11 dígitos al crear, normaliza guiones; `?q=` filtra también por `cuit`), `GET/PUT /panel/comercios/{id}`, `PATCH /panel/comercios/{id}/estado` (`AUTORIZADO` | `SUSPENDIDO` con `motivo` ≥ 5 chars), `POST/DELETE /panel/comercios/{id}/logo`.
 - [ ] **TC-ADM-02: Padrón de Visitantes** — `GET /panel/visitantes`, `GET /panel/visitantes/{id}`.
 - [ ] **TC-ADM-03: Reportes Provinciales** — `GET /panel/reportes?desde=YYYY-MM-DD&hasta=YYYY-MM-DD`.
 - [ ] **TC-ADM-04: Actividad** — `GET /panel/actividad`.

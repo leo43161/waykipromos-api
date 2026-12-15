@@ -502,13 +502,17 @@ final class SpCrudAdapter
             $cirNombre = $cirId !== null ? ($cirs[$cirId]['nombre'] ?? null) : null;
 
             if ($qLower !== '') {
+                $cuitStr = (string) ($c['cuit'] ?? '');
                 $haystack = mb_strtolower(implode(' ', [
                     (string) ($c['nombre'] ?? ''),
                     (string) ($c['direccion'] ?? ''),
                     (string) $locNombre,
                     (string) ($c['email_contacto'] ?? ''),
+                    $cuitStr,
                 ]));
-                if (!str_contains($haystack, $qLower)) {
+                $qDigits = preg_replace('/[^0-9]/', '', $qLower) ?? '';
+                $matchCuit = $qDigits !== '' && $cuitStr !== '' && str_contains($cuitStr, $qDigits);
+                if (!str_contains($haystack, $qLower) && !$matchCuit) {
                     continue;
                 }
             }
@@ -517,6 +521,7 @@ final class SpCrudAdapter
             $filtrados[] = [
                 'comercio_id'                => $cid,
                 'nombre'                     => $c['nombre'] ?? '',
+                'cuit'                       => (string) ($c['cuit'] ?? ''),
                 'direccion'                  => $c['direccion'] ?? '',
                 'email_contacto'             => $c['email_contacto'] ?? null,
                 'telefono_contacto'          => $c['telefono_contacto'] ?? null,
@@ -546,7 +551,8 @@ final class SpCrudAdapter
     public function crearComercio(array $d): int
     {
         $ahora = date('Y-m-d H:i:s');
-        $id = (int) $this->sp->callWithOut('sp_comercios_crear', [
+        $cuit = (string) ($d['cuit'] ?? '');
+        $crearParams = [
             $d['nombre'],
             $d['categoria_id'],
             $d['direccion'],
@@ -555,15 +561,19 @@ final class SpCrudAdapter
             $d['telefono_contacto'],
             null,
             $ahora,
-        ]);
+        ];
+        if (SchemaInspector::procedureHasParameter('sp_comercios_crear', 'p_cuit', true)) {
+            $crearParams[] = $cuit;
+        }
+        $id = (int) $this->sp->callWithOut('sp_comercios_crear', $crearParams);
 
         // Asegurar estado AUTORIZADO al dar de alta desde el Ente
-        $this->sp->call('sp_comercios_actualizar', [
+        $this->llamarActualizarComercio(
             $id,
             $d['nombre'],
-            $d['categoria_id'],
+            (int) $d['categoria_id'],
             $d['direccion'],
-            $d['localidad_id'],
+            (int) $d['localidad_id'],
             $d['email_contacto'],
             $d['telefono_contacto'],
             'AUTORIZADO',
@@ -571,15 +581,35 @@ final class SpCrudAdapter
             $ahora,
             1,
             0,
-        ]);
+            $cuit
+        );
 
         return $id;
+    }
+
+    public function actualizarComercio(int $comercioId, array $d, array $actual): void
+    {
+        $this->llamarActualizarComercio(
+            $comercioId,
+            $d['nombre'],
+            (int) $d['categoria_id'],
+            $d['direccion'],
+            (int) $d['localidad_id'],
+            $d['email_contacto'],
+            $d['telefono_contacto'],
+            (string) ($actual['estado_autorizacion'] ?? 'AUTORIZADO'),
+            $actual['observaciones_autorizacion'] ?? null,
+            $actual['autorizado_en'] ?? null,
+            1,
+            0,
+            (string) ($d['cuit'] ?? ($actual['cuit'] ?? ''))
+        );
     }
 
     public function cambiarEstadoComercio(array $actual, string $estado, string $motivo): void
     {
         $ahora = date('Y-m-d H:i:s');
-        $this->sp->call('sp_comercios_actualizar', [
+        $this->llamarActualizarComercio(
             (int) $actual['comercio_id'],
             $actual['nombre'],
             (int) $actual['categoria_id'],
@@ -592,7 +622,43 @@ final class SpCrudAdapter
             $estado === 'AUTORIZADO' ? $ahora : ($actual['autorizado_en'] ?? null),
             1,
             0,
-        ]);
+            (string) ($actual['cuit'] ?? '')
+        );
+    }
+
+    private function llamarActualizarComercio(
+        int $comercioId,
+        string $nombre,
+        int $categoriaId,
+        string $direccion,
+        int $localidadId,
+        ?string $emailContacto,
+        ?string $telefonoContacto,
+        string $estadoAutorizacion,
+        ?string $observacionesAutorizacion,
+        ?string $autorizadoEn,
+        int $activo,
+        int $borrado,
+        string $cuit
+    ): void {
+        $params = [
+            $comercioId,
+            $nombre,
+            $categoriaId,
+            $direccion,
+            $localidadId,
+            $emailContacto,
+            $telefonoContacto,
+            $estadoAutorizacion,
+            $observacionesAutorizacion,
+            $autorizadoEn,
+            $activo,
+            $borrado,
+        ];
+        if (SchemaInspector::procedureHasParameter('sp_comercios_actualizar', 'p_cuit', false)) {
+            $params[] = $cuit;
+        }
+        $this->sp->call('sp_comercios_actualizar', $params);
     }
 
     // =========================================================================

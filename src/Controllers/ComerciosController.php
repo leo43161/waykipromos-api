@@ -68,7 +68,7 @@ final class ComerciosController
         $id = 0;
         $crud = new SpCrudAdapter($this->sp);
         if (SchemaInspector::hasProcedure('sp_comercios_cambiar_estado')) {
-            $id = (int) $this->sp->callWithOut('sp_comercios_crear', [
+            $crearParams = [
                 $d['nombre'],
                 $d['categoria_id'],
                 $d['direccion'],
@@ -77,7 +77,11 @@ final class ComerciosController
                 $d['telefono_contacto'],
                 null,
                 null,
-            ]);
+            ];
+            if (SchemaInspector::procedureHasParameter('sp_comercios_crear', 'p_cuit', true)) {
+                $crearParams[] = $d['cuit'];
+            }
+            $id = (int) $this->sp->callWithOut('sp_comercios_crear', $crearParams);
             $this->sp->call('sp_comercios_cambiar_estado', [$id, 'AUTORIZADO', null]);
         } elseif ($crud->disponible()) {
             $id = $crud->crearComercio($d);
@@ -94,6 +98,10 @@ final class ComerciosController
                 $d['email_contacto'], $d['telefono_contacto'], 'AUTORIZADO',
                 (int) ($user['usuario_id'] ?? 0) ?: null, $ahora, 1,
             ];
+            if (SchemaInspector::hasColumn('comercios', 'cuit', $pdo)) {
+                $cols[] = 'cuit';
+                $vals[] = $d['cuit'];
+            }
             if (SchemaInspector::hasColumn('comercios', 'borrado', $pdo)) {
                 $cols[] = 'borrado';
                 $vals[] = 0;
@@ -123,29 +131,21 @@ final class ComerciosController
         $comercioId = (int) $actual['comercio_id'];
 
         try {
-            $this->sp->call('sp_comercios_actualizar', [
-                $comercioId,
-                $d['nombre'],
-                $d['categoria_id'],
-                $d['direccion'],
-                $d['localidad_id'],
-                $d['email_contacto'],
-                $d['telefono_contacto'],
-                $actual['estado_autorizacion'],
-                $actual['observaciones_autorizacion'],
-                $actual['autorizado_en'],
-                1,
-                0,
-            ]);
+            (new SpCrudAdapter($this->sp))->actualizarComercio($comercioId, $d, $actual);
         } catch (\Throwable) {
             $pdo = Database::getConnection();
-            $stmt = $pdo->prepare(
-                'UPDATE comercios SET nombre = ?, categoria_id = ?, direccion = ?, localidad_id = ?, email_contacto = ?, telefono_contacto = ? WHERE comercio_id = ?'
-            );
-            $stmt->execute([
+            $set = 'nombre = ?, categoria_id = ?, direccion = ?, localidad_id = ?, email_contacto = ?, telefono_contacto = ?';
+            $vals = [
                 $d['nombre'], $d['categoria_id'], $d['direccion'], $d['localidad_id'],
-                $d['email_contacto'], $d['telefono_contacto'], $comercioId,
-            ]);
+                $d['email_contacto'], $d['telefono_contacto'],
+            ];
+            if (SchemaInspector::hasColumn('comercios', 'cuit', $pdo)) {
+                $set .= ', cuit = ?';
+                $vals[] = $d['cuit'];
+            }
+            $vals[] = $comercioId;
+            $stmt = $pdo->prepare("UPDATE comercios SET {$set} WHERE comercio_id = ?");
+            $stmt->execute($vals);
         }
 
         Actividad::registrar(
@@ -260,6 +260,8 @@ final class ComerciosController
         $cuNotDel = SchemaInspector::notDeleted('cupones', 'cu', $pdo);
         $hasLogo = SchemaInspector::hasColumn('comercios', 'logo_url', $pdo);
         $colLogo = $hasLogo ? 'c.logo_url' : 'NULL AS logo_url';
+        $hasCuit = SchemaInspector::hasColumn('comercios', 'cuit', $pdo);
+        $colCuit = $hasCuit ? 'c.cuit' : "'' AS cuit";
         $todaySql = SchemaInspector::isSqlite($pdo) ? "date('now', 'localtime')" : 'CURDATE()';
 
         $joins = "
@@ -289,12 +291,23 @@ final class ComerciosController
             $params['loc'] = $localidadId;
         }
         if ($q !== '') {
-            $where[] = '(c.nombre LIKE :q1 OR c.direccion LIKE :q2 OR l.nombre LIKE :q3 OR COALESCE(c.email_contacto, \'\') LIKE :q4)';
+            $qParts = [
+                'c.nombre LIKE :q1',
+                'c.direccion LIKE :q2',
+                'l.nombre LIKE :q3',
+                "COALESCE(c.email_contacto, '') LIKE :q4",
+            ];
             $like = '%' . $q . '%';
             $params['q1'] = $like;
             $params['q2'] = $like;
             $params['q3'] = $like;
             $params['q4'] = $like;
+            if ($hasCuit) {
+                $qDigits = preg_replace('/[^0-9]/', '', $q) ?? '';
+                $qParts[] = "COALESCE(c.cuit, '') LIKE :q5";
+                $params['q5'] = '%' . ($qDigits !== '' ? $qDigits : $q) . '%';
+            }
+            $where[] = '(' . implode(' OR ', $qParts) . ')';
         }
 
         $whereSql = implode(' AND ', $where);
@@ -307,7 +320,7 @@ final class ComerciosController
         }
 
         $sql = "
-            SELECT c.comercio_id, c.nombre, c.direccion, c.email_contacto, c.telefono_contacto, {$colLogo},
+            SELECT c.comercio_id, c.nombre, {$colCuit}, c.direccion, c.email_contacto, c.telefono_contacto, {$colLogo},
                    c.estado_autorizacion, c.observaciones_autorizacion, c.autorizado_en, c.creado_en,
                    cat.categoria_id, cat.nombre AS categoria_nombre,
                    l.localidad_id, l.nombre AS localidad_nombre,
@@ -351,9 +364,11 @@ final class ComerciosController
 
     public static function comercio(array $f): array
     {
+        $cuitRaw = trim((string) ($f['cuit'] ?? ''));
         return [
             'id'                => (int) $f['comercio_id'],
             'nombre'            => $f['nombre'],
+            'cuit'              => $cuitRaw !== '' ? $cuitRaw : null,
             'categoria'         => ['id' => (int) $f['categoria_id'], 'nombre' => $f['categoria_nombre'] ?? ''],
             'direccion'         => $f['direccion'],
             'localidad'         => ['id' => (int) $f['localidad_id'], 'nombre' => $f['localidad_nombre'] ?? ''],
@@ -377,8 +392,12 @@ final class ComerciosController
     private static function datos(array $b, ?array $actual): array
     {
         $v = static fn (string $campo) => trim((string) (array_key_exists($campo, $b) ? $b[$campo] : ($actual[$campo] ?? '')));
+        $cuitRaw = $v('cuit');
+        $cuitNormalizado = preg_replace('/[\s-]+/', '', $cuitRaw) ?? '';
+
         $d = [
             'nombre'            => $v('nombre'),
+            'cuit'              => $cuitNormalizado,
             'categoria_id'      => (int) (array_key_exists('categoria_id', $b) ? $b['categoria_id'] : ($actual['categoria_id'] ?? 0)),
             'direccion'         => $v('direccion'),
             'localidad_id'      => (int) (array_key_exists('localidad_id', $b) ? $b['localidad_id'] : ($actual['localidad_id'] ?? 0)),
@@ -386,8 +405,18 @@ final class ComerciosController
             'telefono_contacto' => $v('telefono_contacto') ?: null,
         ];
 
+        $cuitError = null;
+        if ($actual === null) {
+            if (preg_match('/^\d{11}$/', $d['cuit']) !== 1) {
+                $cuitError = 'Requerido: 11 dígitos numéricos (ej. 30712345678)';
+            }
+        } elseif ($d['cuit'] !== '' && preg_match('/^\d{11}$/', $d['cuit']) !== 1) {
+            $cuitError = 'Debe tener 11 dígitos numéricos (ej. 30712345678)';
+        }
+
         $err = array_filter([
             'nombre'         => mb_strlen($d['nombre']) >= 2 && mb_strlen($d['nombre']) <= 180 ? null : 'Entre 2 y 180 caracteres',
+            'cuit'           => $cuitError,
             'categoria_id'   => $d['categoria_id'] > 0 ? null : 'Requerido',
             'direccion'      => $d['direccion'] !== '' ? null : 'Requerido',
             'localidad_id'   => $d['localidad_id'] > 0 ? null : 'Requerido',

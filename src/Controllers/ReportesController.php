@@ -136,7 +136,7 @@ final class ReportesController
             ],
             'comercios' => [
                 $this->obtenerComercios($q),
-                ['nombre' => 'Comercio', 'categoria_nombre' => 'Categoría', 'localidad_nombre' => 'Localidad', 'direccion' => 'Dirección',
+                ['nombre' => 'Comercio', 'cuit' => 'CUIT', 'categoria_nombre' => 'Categoría', 'localidad_nombre' => 'Localidad', 'direccion' => 'Dirección',
                  'telefono_contacto' => 'Teléfono', 'email_contacto' => 'Email', 'estado_autorizacion' => 'Estado',
                  'promociones_publicadas' => 'Promociones publicadas', 'cupones_emitidos' => 'Cupones', 'cupones_canjeados' => 'Canjeados'],
             ],

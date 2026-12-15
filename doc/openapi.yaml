@@ -890,6 +890,7 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - name: q
           in: query
+          description: Búsqueda por nombre, dirección, localidad, email o CUIT (con o sin guiones).
           schema: { type: string, maxLength: 100 }
         - name: estado
           in: query
@@ -1752,9 +1753,13 @@ components:
 
     ComercioInput:
       type: object
-      required: [nombre, categoria_id, direccion, localidad_id]
+      required: [nombre, cuit, categoria_id, direccion, localidad_id]
       properties:
         nombre: { type: string, minLength: 2, maxLength: 180 }
+        cuit:
+          type: string
+          description: CUIT de 11 dígitos numéricos (acepta guiones o espacios, se normaliza a 11 dígitos). Obligatorio en alta (`POST`); en edición (`PUT`) se preserva si se omite.
+          example: '30712345678'
         categoria_id: { type: integer }
         direccion: { type: string }
         localidad_id: { type: integer }
@@ -1766,6 +1771,7 @@ components:
       properties:
         id: { type: integer }
         nombre: { type: string }
+        cuit: { type: string, nullable: true, example: '30712345678' }
         categoria: { $ref: '#/components/schemas/IdNombre' }
         direccion: { type: string }
         localidad: { $ref: '#/components/schemas/IdNombre' }

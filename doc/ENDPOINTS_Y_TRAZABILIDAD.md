@@ -121,10 +121,10 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 
 | Método | Endpoint | Rol Mínimo | Controlador | Contrato |
 | :---: | :--- | :---: | :--- | :--- |
-| `GET` | `/panel/comercios` | `admin_ente` | `ComerciosController@listar` | Query: `q`, `estado`, `categoria_id`, `localidad_id`, `pagina`, `limite`. Incluye `numeros` y `motivo_estado`. |
-| `GET` | `/panel/comercios/:id` | `encargado` | `ComerciosController@ver` | El encargado solo accede a su propio comercio (`404` en otros). |
-| `POST` | `/panel/comercios` | `admin_ente` | `ComerciosController@crear` | Body: `{ nombre, categoria_id, direccion, localidad_id, email_contacto?, telefono_contacto? }`. Se da de alta como `AUTORIZADO`. |
-| `PUT` | `/panel/comercios/:id` | `encargado` | `ComerciosController@editar` | El encargado solo puede editar `direccion`, `email_contacto` y `telefono_contacto`; el Ente edita todos los campos. |
+| `GET` | `/panel/comercios` | `admin_ente` | `ComerciosController@listar` | Query: `q` (busca por nombre, dirección, localidad, email o `cuit`), `estado`, `categoria_id`, `localidad_id`, `pagina`, `limite`. Incluye `cuit`, `numeros` y `motivo_estado`. |
+| `GET` | `/panel/comercios/:id` | `encargado` | `ComerciosController@ver` | El encargado solo accede a su propio comercio (`404` en otros). Incluye `cuit`. |
+| `POST` | `/panel/comercios` | `admin_ente` | `ComerciosController@crear` | Body: `{ nombre, cuit, categoria_id, direccion, localidad_id, email_contacto?, telefono_contacto? }` (`cuit` obligatorio: 11 dígitos, se normalizan guiones/espacios). Se da de alta como `AUTORIZADO`. |
+| `PUT` | `/panel/comercios/:id` | `encargado` | `ComerciosController@editar` | El encargado solo puede editar `direccion`, `email_contacto` y `telefono_contacto`; el Ente edita todos los campos (nota: persistir cambio de `cuit` vía SP requiere `p_cuit` en `sp_comercios_actualizar`). |
 | `PATCH` | `/panel/comercios/:id/estado` | `admin_ente` | `ComerciosController@cambiarEstado` | Body: `{ estado: "AUTORIZADO" \| "SUSPENDIDO", motivo? }` (`motivo` obligatorio ≥ 5 chars al suspender). |
 | `POST` | `/panel/comercios/:id/logo` | `encargado` | `ImagenesController@subirLogo` | Multipart campo `imagen`. Devuelve `{ logo_url }`. |
 | `DELETE` | `/panel/comercios/:id/logo` | `encargado` | `ImagenesController@borrarLogo` | Elimina logo y devuelve `{ logo_url: null }`. |

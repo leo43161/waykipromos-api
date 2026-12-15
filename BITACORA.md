@@ -4,6 +4,19 @@ Registro de sesiones de trabajo. Lo más nuevo arriba. Formato: fecha, qué se h
 
 ---
 
+## 2026-12-15 — Soporte de `cuit` en tabla `comercios` y `sp_comercios_crear`
+
+**Hecho**
+- Inspección de esquema en vivo sobre `huakipromo`: detectada la nueva columna `comercios.cuit VARCHAR(11) NOT NULL` y la actualización de `sp_comercios_crear` a **9 parámetros `IN` + 1 `OUT`** (`p_cuit` en posición `#9`).
+- `SchemaInspector::procedureHasParameter()` para detectar parámetros declarados en `information_schema.PARAMETERS` por procedimiento (permite compatibilidad automática con `sp_comercios_crear` de 9 `IN` y con `sp_comercios_actualizar` cuando sume `p_cuit`).
+- `SpCrudAdapter`, `ComerciosController` y `ReportesController` actualizados: validación y normalización de `cuit` (11 dígitos numéricos), alta vía `sp_comercios_crear`, búsqueda por CUIT en `?q=`, exposición en JSON y columna `CUIT` en CSV (`/panel/exportar/comercios`).
+- Suite PHPUnit ampliada a `40/40` tests (`369` aserciones) y documentación (`doc/openapi.yaml`, `ENDPOINTS_Y_TRAZABILIDAD.md`, `MATRIZ_SP_EXISTENTES_HUAKIPROMO.md`, `CHECKLIST_PRUEBAS_FRONTEND.md`, `GUIA_PRUEBAS_MANUALES_CURL.md`) actualizada.
+
+**Pendientes (fuera del código PHP)**
+- Agregar `IN p_cuit VARCHAR(11)` a `sp_comercios_actualizar` en `huakipromo` para habilitar la edición de `cuit` desde `PUT /v1/panel/comercios/:id` bajo permisos `EXECUTE`-only (la API ya lo detectará automáticamente).
+
+---
+
 ## 2026-12-09 — Contrato v1, seguridad (3.1–3.5), operación 100% sobre 127 SPs (`GRANT EXECUTE`-only) y documentación
 
 **Hecho**

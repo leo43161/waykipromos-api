@@ -129,6 +129,71 @@ final class SpCrudAdapterTest extends TestCase
         $this->assertSame('2×1', $canje['descuento_visual']);
     }
 
+    public function testCrearYListarComercioConCuitEnSpCrud(): void
+    {
+        $mockSp = $this->createMock(StoredProcedureCaller::class);
+
+        $capturedCrear = null;
+        $capturedActualizar = null;
+
+        $mockSp->expects($this->once())
+            ->method('callWithOut')
+            ->with(
+                'sp_comercios_crear',
+                $this->callback(static function (array $params) use (&$capturedCrear): bool {
+                    $capturedCrear = $params;
+                    return count($params) === 9 && $params[8] === '30712345678';
+                })
+            )
+            ->willReturn(42);
+
+        $mockSp->method('call')->willReturnCallback(static function (string $sp, array $params) use (&$capturedActualizar): array {
+            if ($sp === 'sp_comercios_actualizar') {
+                $capturedActualizar = $params;
+                return [];
+            }
+            return match ($sp) {
+                'sp_comercios_obtener' => [[
+                    'comercio_id'         => 42,
+                    'nombre'              => 'Bar Histórico',
+                    'cuit'                => '30712345678',
+                    'categoria_id'        => 1,
+                    'localidad_id'        => 76,
+                    'direccion'           => 'Congreso 143',
+                    'estado_autorizacion' => 'AUTORIZADO',
+                    'activo'              => 1,
+                    'borrado'             => 0,
+                ]],
+                'sp_categorias_comercio_obtener' => [['categoria_id' => 1, 'nombre' => 'Gastronomía']],
+                'sp_localidades_obtener' => [['localidad_id' => 76, 'nombre' => 'San Miguel de Tucumán', 'circuitosturisticos_id' => 3]],
+                'sp_circuitosturisticos_obtener' => [['circuitosturisticos_id' => 3, 'nombre' => 'Ciudad Histórica']],
+                default => [],
+            };
+        });
+
+        $adapter = new SpCrudAdapter($mockSp);
+
+        $newId = $adapter->crearComercio([
+            'nombre'            => 'Bar Histórico',
+            'cuit'              => '30712345678',
+            'categoria_id'      => 1,
+            'direccion'         => 'Congreso 143',
+            'localidad_id'      => 76,
+            'email_contacto'    => 'contacto@bar.com',
+            'telefono_contacto' => '3814123456',
+        ]);
+
+        $this->assertSame(42, $newId);
+        $this->assertCount(9, $capturedCrear);
+        $this->assertSame('30712345678', $capturedCrear[8]);
+        $this->assertCount(12, $capturedActualizar);
+
+        // Filtrar por CUIT (con guiones) en listarComercios
+        $lista = $adapter->listarComercios(0, '30-71234567-8', '', 0, 0, 20, 0);
+        $this->assertCount(1, $lista);
+        $this->assertSame('30712345678', $lista[0]['cuit']);
+    }
+
     private function rmdirRecursive(string $dir): void
     {
         if (!is_dir($dir)) {

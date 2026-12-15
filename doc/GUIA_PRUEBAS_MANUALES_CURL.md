@@ -174,6 +174,21 @@ RESP_ADMIN=$(curl -s -X POST "$BASE_URL/auth/login" \
 TOKEN_ADMIN=$(echo "$RESP_ADMIN" | jq -r '.data.token // empty')
 
 curl -s "$BASE_URL/panel/comercios" -H "Authorization: Bearer $TOKEN_ADMIN" | jq
+
+# Alta de comercio (cuit obligatorio: 11 dígitos, guiones opcionales)
+curl -s -X POST "$BASE_URL/panel/comercios" \
+  -H "Authorization: Bearer $TOKEN_ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Bar Histórico Tucumano",
+    "cuit": "30-71234567-8",
+    "categoria_id": 1,
+    "direccion": "Congreso 143",
+    "localidad_id": 76,
+    "email_contacto": "contacto@barhistorico.com",
+    "telefono_contacto": "3814123456"
+  }' | jq
+
 curl -s "$BASE_URL/panel/visitantes" -H "Authorization: Bearer $TOKEN_ADMIN" | jq
 curl -s "$BASE_URL/panel/reportes?desde=2026-12-01&hasta=2026-12-31" -H "Authorization: Bearer $TOKEN_ADMIN" | jq
 curl -s "$BASE_URL/panel/actividad" -H "Authorization: Bearer $TOKEN_ADMIN" | jq

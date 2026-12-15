@@ -157,9 +157,19 @@ final class SinStoredProceduresContratoTest extends TestCase
         $this->assertSame(403, $resSinRol->getStatusCode());
         $this->assertSame('ROL_NO_AUTORIZADO', json_decode($resSinRol->getBody(), true)['error']['codigo']);
 
-        // 4. Ente da de alta un comercio
+        // 4. Ente da de alta un comercio (primero verifica rechazo por CUIT inválido y luego alta válida)
+        $resComercioInvalido = $this->pipeline->handle(Request::create('POST', '/v1/panel/comercios', [], [
+            'nombre'            => 'Patio del Jardín',
+            'cuit'              => '123',
+            'categoria_id'      => 2,
+            'direccion'         => 'Av. Aconquija 1200',
+            'localidad_id'      => 1,
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $this->assertSame(400, $resComercioInvalido->getStatusCode());
+
         $resComercio = $this->pipeline->handle(Request::create('POST', '/v1/panel/comercios', [], [
             'nombre'            => 'Patio del Jardín',
+            'cuit'              => '30-71234567-8',
             'categoria_id'      => 2,
             'direccion'         => 'Av. Aconquija 1200',
             'localidad_id'      => 1,
@@ -167,7 +177,9 @@ final class SinStoredProceduresContratoTest extends TestCase
             'telefono_contacto' => '3815551234',
         ], ['authorization' => "Bearer {$adminToken}"]));
         $this->assertSame(201, $resComercio->getStatusCode());
-        $comercioId = (int) json_decode($resComercio->getBody(), true)['data']['id'];
+        $comercioBody = json_decode($resComercio->getBody(), true)['data'];
+        $comercioId = (int) $comercioBody['id'];
+        $this->assertSame('30712345678', $comercioBody['cuit']);
 
         // 5. Ente crea encargado y empleado para el comercio
         $resEnc = $this->pipeline->handle(Request::create('POST', '/v1/panel/usuarios', [], [
@@ -379,10 +391,11 @@ final class SinStoredProceduresContratoTest extends TestCase
         CREATE TABLE rrss (rrss_id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, activo INTEGER DEFAULT 1, borrado INTEGER DEFAULT 0);
         CREATE TABLE roles (rol_id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, descripcion TEXT, activo INTEGER DEFAULT 1, borrado INTEGER DEFAULT 0);
         CREATE TABLE comercios (
-            comercio_id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, categoria_id INTEGER NOT NULL,
-            direccion TEXT NOT NULL, localidad_id INTEGER NOT NULL, email_contacto TEXT, telefono_contacto TEXT,
-            estado_autorizacion TEXT DEFAULT 'PENDIENTE', observaciones_autorizacion TEXT, autorizado_por INTEGER,
-            autorizado_en TEXT, activo INTEGER DEFAULT 1, creado_en TEXT DEFAULT CURRENT_TIMESTAMP, borrado INTEGER DEFAULT 0
+            comercio_id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, cuit TEXT NOT NULL DEFAULT '',
+            categoria_id INTEGER NOT NULL, direccion TEXT NOT NULL, localidad_id INTEGER NOT NULL,
+            email_contacto TEXT, telefono_contacto TEXT, estado_autorizacion TEXT DEFAULT 'PENDIENTE',
+            observaciones_autorizacion TEXT, autorizado_por INTEGER, autorizado_en TEXT,
+            activo INTEGER DEFAULT 1, creado_en TEXT DEFAULT CURRENT_TIMESTAMP, borrado INTEGER DEFAULT 0
         );
         CREATE TABLE usuarios (
             usuario_id INTEGER PRIMARY KEY AUTOINCREMENT, nombreu TEXT NOT NULL UNIQUE, password_hash TEXT,

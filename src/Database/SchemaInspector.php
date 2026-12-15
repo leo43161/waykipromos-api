@@ -18,6 +18,9 @@ final class SchemaInspector
     /** @var array<int, array<string, true>> */
     private static array $routinesCache = [];
 
+    /** @var array<int, array<string, array<string, true>>> */
+    private static array $routineParamsCache = [];
+
     public static function hasTable(string $table, ?PDO $pdo = null): bool
     {
         $schema = self::load($pdo ?? Database::getConnection());
@@ -32,6 +35,33 @@ final class SchemaInspector
         }
         $routines = self::loadRoutines($conn);
         return isset($routines[strtolower($name)]);
+    }
+
+    /**
+     * Indica si un Stored Procedure en MySQL/MariaDB declara un parámetro por nombre.
+     * Si no hay conexión disponible o no se pueden leer parámetros (ej. SQLite / mocks),
+     * devuelve `$defaultWhenUnavailable`.
+     */
+    public static function procedureHasParameter(
+        string $procedure,
+        string $parameter,
+        bool $defaultWhenUnavailable = false,
+        ?PDO $pdo = null
+    ): bool {
+        try {
+            $conn = $pdo ?? Database::getConnection();
+            if (self::isSqlite($conn)) {
+                return $defaultWhenUnavailable;
+            }
+            $all = self::loadRoutineParameters($conn);
+            $procKey = strtolower($procedure);
+            if (!isset($all[$procKey])) {
+                return $defaultWhenUnavailable;
+            }
+            return isset($all[$procKey][strtolower($parameter)]);
+        } catch (\Throwable) {
+            return $defaultWhenUnavailable;
+        }
     }
 
     public static function hasColumn(string $table, string $column, ?PDO $pdo = null): bool
@@ -68,6 +98,38 @@ final class SchemaInspector
     {
         self::$cache = [];
         self::$routinesCache = [];
+        self::$routineParamsCache = [];
+    }
+
+    /**
+     * @return array<string, array<string, true>>
+     */
+    private static function loadRoutineParameters(PDO $pdo): array
+    {
+        $key = spl_object_id($pdo);
+        if (isset(self::$routineParamsCache[$key])) {
+            return self::$routineParamsCache[$key];
+        }
+
+        $params = [];
+        try {
+            $stmt = $pdo->query(
+                'SELECT SPECIFIC_NAME, PARAMETER_NAME FROM information_schema.PARAMETERS WHERE SPECIFIC_SCHEMA = DATABASE() AND PARAMETER_NAME IS NOT NULL'
+            );
+            if ($stmt) {
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                    $proc = strtolower((string) ($row['SPECIFIC_NAME'] ?? ''));
+                    $param = strtolower((string) ($row['PARAMETER_NAME'] ?? ''));
+                    if ($proc !== '' && $param !== '') {
+                        $params[$proc][$param] = true;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            $params = [];
+        }
+
+        return self::$routineParamsCache[$key] = $params;
     }
 
     /**
