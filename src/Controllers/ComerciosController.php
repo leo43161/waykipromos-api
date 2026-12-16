@@ -130,9 +130,10 @@ final class ComerciosController
         $d = self::datos($b, $actual);
         $comercioId = (int) $actual['comercio_id'];
 
-        try {
-            (new SpCrudAdapter($this->sp))->actualizarComercio($comercioId, $d, $actual);
-        } catch (\Throwable) {
+        $crud = new SpCrudAdapter($this->sp);
+        if ($crud->disponible()) {
+            $crud->actualizarComercio($comercioId, $d, $actual);
+        } else {
             $pdo = Database::getConnection();
             $set = 'nombre = ?, categoria_id = ?, direccion = ?, localidad_id = ?, email_contacto = ?, telefono_contacto = ?';
             $vals = [

@@ -9,8 +9,11 @@ use App\Core\Http\Request;
 use App\Core\Http\Response;
 use App\Database\Database;
 use App\Database\SchemaInspector;
+use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
+use App\Domain\Exceptions\ConflictException;
 use App\Domain\Exceptions\ForbiddenException;
+use App\Domain\Exceptions\HttpException;
 use App\Domain\Exceptions\InternalServerErrorException;
 use App\Domain\Exceptions\UnauthorizedException;
 use App\Domain\Exceptions\ValidationException;
@@ -47,11 +50,16 @@ class AuthController
         $nombreCompleto = (string) ($googleProfile['name'] ?? trim($nombre . ' ' . $apellido));
         $fotoUrl   = (string) ($googleProfile['picture'] ?? '');
 
-        // 1. Buscar o crear turista en la base huakipromo (SP con fallback PDO directo)
+        // 1. Buscar o crear turista en la base huakipromo (SP con fallback PDO solo en entornos sin SPs)
         $turista = null;
         try {
             $turista = $this->sp->callSingle('sp_turistas_obtener_por_google_sub', [$googleSub]);
-        } catch (\Throwable) {
+        } catch (HttpException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            if ((new SpCrudAdapter($this->sp))->disponible()) {
+                throw $e;
+            }
             $pdo = Database::getConnection();
             $notDel = SchemaInspector::notDeleted('turistas', '', $pdo);
             $stmt = $pdo->prepare("SELECT * FROM turistas WHERE google_sub = :sub AND {$notDel} LIMIT 1");
@@ -59,7 +67,7 @@ class AuthController
             $turista = $stmt->fetch() ?: null;
         }
 
-        if ($turista !== null && (int) ($turista['activo'] ?? 1) !== 1) {
+        if ($turista !== null && (int) ($turista['borrado'] ?? 0) === 0 && (int) ($turista['activo'] ?? 1) !== 1) {
             throw new ForbiddenException('Tu cuenta está suspendida. Escribinos si creés que es un error.', 'TURISTA_SUSPENDIDO');
         }
 
@@ -80,7 +88,31 @@ class AuthController
                     $ahora, // p_ultimo_acceso
                 ]);
                 $turistaId = (int) $nuevoId;
-            } catch (\Throwable) {
+            } catch (ConflictException $dup) {
+                $borradoId = $this->buscarTuristaBorradoPorGoogleSub($googleSub);
+                if ($borradoId === null) {
+                    throw $dup;
+                }
+                $turistaId = $borradoId;
+                $this->sp->call('sp_turistas_actualizar', [
+                    $turistaId,
+                    $googleSub,
+                    $email,
+                    1,
+                    $nombreCompleto,
+                    $fotoUrl,
+                    $nombre,
+                    $apellido,
+                    $ahora,
+                    1,
+                    0,
+                ]);
+            } catch (HttpException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                if ((new SpCrudAdapter($this->sp))->disponible()) {
+                    throw $e;
+                }
                 $pdo = Database::getConnection();
                 $cols = ['google_sub', 'email', 'email_verified', 'nombre_completo', 'foto_url', 'nombre', 'apellido', 'creado_en', 'ultimo_acceso', 'activo'];
                 $vals = [$googleSub, $email, 1, $nombreCompleto, $fotoUrl, $nombre, $apellido, $ahora, $ahora, 1];
@@ -96,7 +128,7 @@ class AuthController
         } else {
             $turistaId = (int) ($turista['turistas_id'] ?? $turista['id']);
 
-            // Actualizar último acceso del turista recurrente
+            // Actualizar último acceso (o reactivar si estaba con borrado = 1)
             try {
                 $this->sp->call('sp_turistas_actualizar', [
                     $turistaId,
@@ -111,15 +143,19 @@ class AuthController
                     1,      // p_activo
                     0,      // p_borrado
                 ]);
-            } catch (\Throwable) {
-                try {
-                    $pdo = Database::getConnection();
-                    $stmt = $pdo->prepare(
-                        'UPDATE turistas SET email = ?, email_verified = 1, nombre_completo = ?, foto_url = ?, nombre = ?, apellido = ?, ultimo_acceso = ? WHERE turistas_id = ?'
-                    );
-                    $stmt->execute([$email, $nombreCompleto, $fotoUrl, $nombre, $apellido, $ahora, $turistaId]);
-                } catch (\Throwable $e) {
+            } catch (\Throwable $e) {
+                if ((new SpCrudAdapter($this->sp))->disponible()) {
                     error_log('[AuthController] Advertencia al actualizar último acceso del turista: ' . $e->getMessage());
+                } else {
+                    try {
+                        $pdo = Database::getConnection();
+                        $stmt = $pdo->prepare(
+                            'UPDATE turistas SET email = ?, email_verified = 1, nombre_completo = ?, foto_url = ?, nombre = ?, apellido = ?, ultimo_acceso = ? WHERE turistas_id = ?'
+                        );
+                        $stmt->execute([$email, $nombreCompleto, $fotoUrl, $nombre, $apellido, $ahora, $turistaId]);
+                    } catch (\Throwable $pdoErr) {
+                        error_log('[AuthController] Advertencia al actualizar último acceso del turista: ' . $pdoErr->getMessage());
+                    }
                 }
             }
         }
@@ -183,5 +219,18 @@ class AuthController
     public function logout(Request $request): Response
     {
         return Response::ok(['mensaje' => 'Sesión cerrada correctamente']);
+    }
+
+    private function buscarTuristaBorradoPorGoogleSub(string $googleSub): ?int
+    {
+        try {
+            foreach ($this->sp->call('sp_turistas_obtener', [0]) as $row) {
+                if ((string) ($row['google_sub'] ?? '') === $googleSub && (int) ($row['borrado'] ?? 0) === 1) {
+                    return (int) ($row['turistas_id'] ?? 0) ?: null;
+                }
+            }
+        } catch (\Throwable) {}
+
+        return null;
     }
 }

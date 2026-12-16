@@ -194,6 +194,137 @@ final class SpCrudAdapterTest extends TestCase
         $this->assertSame('30712345678', $lista[0]['cuit']);
     }
 
+    public function testCambiarEstadosUsaSpDedicadosYConfirmarCanjeNoDuplicaUpdate(): void
+    {
+        $mockSp = $this->createStub(StoredProcedureCaller::class);
+        $calls = [];
+
+        $mockSp->method('callWithOut')->willReturnCallback(static function (string $sp, array $params) use (&$calls): int {
+            $calls[] = [$sp, $params];
+            return 501;
+        });
+
+        $mockSp->method('callSingle')->willReturnCallback(static function (string $sp, array $params): ?array {
+            return match ($sp) {
+                'sp_usuarios_obtener' => [
+                    'usuario_id'    => 7,
+                    'nombreu'       => 'user7',
+                    'password_hash' => 'hash',
+                    'estado'        => 'BLOQUEADO',
+                    'activo'        => 0,
+                    'borrado'       => 0,
+                ],
+                'sp_cupones_obtener' => [
+                    'cupon_id' => 99,
+                    'estado'   => 'CANJEADO',
+                ],
+                'sp_turistas_obtener' => [
+                    'turistas_id' => 5,
+                    'nombre'      => 'Ana',
+                    'apellido'    => 'Gómez',
+                ],
+                default => null,
+            };
+        });
+
+        $mockSp->method('call')->willReturnCallback(static function (string $sp, array $params) use (&$calls): array {
+            $calls[] = [$sp, $params];
+            return match ($sp) {
+                'sp_cupones_obtener' => [[
+                    'cupon_id'     => 99,
+                    'codigo'       => 'W9BDSXB',
+                    'promocion_id' => 20,
+                    'turistas_id'  => 5,
+                    'emitido_en'   => date('Y-m-d H:i:s'),
+                    'vence_en'     => date('Y-m-d 23:59:59', strtotime('+5 days')),
+                    'estado'       => 'EMITIDO',
+                    'borrado'      => 0,
+                ]],
+                'sp_promociones_obtener' => [[
+                    'promocion_id'            => 20,
+                    'comercio_id'             => 10,
+                    'categoria_id'            => 2,
+                    'modalidad_id'            => 1,
+                    'titulo'                  => '2x1 Empanadas',
+                    'fecha_inicio'            => date('Y-m-d', strtotime('-1 day')),
+                    'fecha_fin'               => date('Y-m-d', strtotime('+5 days')),
+                    'stock_total'             => 10,
+                    'stock_disponible'        => 8,
+                    'estado'                  => 'PUBLICADA',
+                    'creado_por'              => 7,
+                    'activo'                  => 1,
+                    'borrado'                 => 0,
+                    'orden'                   => 100,
+                ]],
+                'sp_comercios_obtener' => [[
+                    'comercio_id'         => 10,
+                    'nombre'              => 'Patio',
+                    'categoria_id'        => 2,
+                    'localidad_id'        => 1,
+                    'direccion'           => 'Av. Aconquija 100',
+                    'estado_autorizacion' => 'AUTORIZADO',
+                    'activo'              => 1,
+                    'borrado'             => 0,
+                ]],
+                'sp_localidades_obtener' => [['localidad_id' => 1, 'nombre' => 'Yerba Buena', 'circuitosturisticos_id' => null]],
+                'sp_categorias_comercio_obtener' => [['categoria_id' => 2, 'nombre' => 'Gastronomía']],
+                'sp_modalidades_descuento_obtener' => [['modalidad_id' => 1, 'nombre' => '2x1', 'tipo' => 'PROMOCION', 'valor' => null]],
+                'sp_circuitosturisticos_obtener' => [],
+                'sp_canjes_obtener' => [],
+                default => [],
+            };
+        });
+
+        $adapter = new SpCrudAdapter($mockSp);
+
+        // 1. cambiarEstadoUsuario -> usa sp_usuarios_desactivar y evita sp_usuarios_actualizar si ya coincidió
+        $adapter->cambiarEstadoUsuario(7, 'BLOQUEADO');
+        $spNames = array_column($calls, 0);
+        $this->assertContains('sp_usuarios_desactivar', $spNames);
+        $this->assertNotContains('sp_usuarios_actualizar', $spNames);
+
+        // 2. cambiarEstadoComercio(SUSPENDIDO) -> usa sp_comercios_desactivar y pasa activo = 0
+        $calls = [];
+        $adapter->cambiarEstadoComercio([
+            'comercio_id'  => 10,
+            'nombre'       => 'Patio',
+            'categoria_id' => 2,
+            'direccion'    => 'Av. Aconquija 100',
+            'localidad_id' => 1,
+        ], 'SUSPENDIDO', 'Falta documentación');
+        $this->assertSame('sp_comercios_desactivar', $calls[0][0]);
+        $this->assertSame('sp_comercios_actualizar', $calls[1][0]);
+        $this->assertSame(0, $calls[1][1][10]); // p_activo = 0
+
+        // 3. cambiarEstadoPromocion(BAJA) -> usa sp_promociones_desactivar y preserva circuito_id
+        $calls = [];
+        $adapter->cambiarEstadoPromocion([
+            'promocion_id'     => 20,
+            'comercio_id'      => 10,
+            'titulo'           => '2x1',
+            'modalidad_id'     => 1,
+            'fecha_inicio'     => '2026-01-01',
+            'fecha_fin'        => '2026-12-31',
+            'stock_total'      => 10,
+            'stock_disponible' => 5,
+            'creado_por'       => 7,
+            'circuito_id'      => 3,
+            'categoria_id'     => 2,
+        ], 'BAJA');
+        $this->assertSame('sp_promociones_desactivar', $calls[0][0]);
+        $this->assertSame('sp_promociones_actualizar', $calls[1][0]);
+        $this->assertSame(3, $calls[1][1][16]); // p_circuitosturisticos_id preservado
+        $this->assertSame(0, $calls[1][1][18]); // p_activo = 0
+
+        // 4. confirmarCanje -> si sp_canjes_crear ya dejó el cupón CANJEADO, no llama sp_cupones_actualizar
+        $calls = [];
+        $res = $adapter->confirmarCanje('W9BDSXB', 7, 10, 'OK');
+        $this->assertSame('CANJEADO', $res['resultado']);
+        $spNames = array_column($calls, 0);
+        $this->assertContains('sp_canjes_crear', $spNames);
+        $this->assertNotContains('sp_cupones_actualizar', $spNames);
+    }
+
     private function rmdirRecursive(string $dir): void
     {
         if (!is_dir($dir)) {

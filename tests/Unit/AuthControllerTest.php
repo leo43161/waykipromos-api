@@ -7,6 +7,8 @@ namespace Tests\Unit;
 use App\Controllers\AuthController;
 use App\Core\Http\Request;
 use App\Database\StoredProcedureCaller;
+use App\Domain\Exceptions\ConflictException;
+use App\Domain\Exceptions\ForbiddenException;
 use App\Services\GoogleAuthService;
 use App\Services\JwtService;
 use PHPUnit\Framework\TestCase;
@@ -123,5 +125,102 @@ class AuthControllerTest extends TestCase
         $body = json_decode($response->getBody(), true);
         $this->assertTrue($body['ok']);
         $this->assertSame(55, $body['data']['turista']['id']);
+    }
+
+    public function testGoogleLoginReactivaTuristaBorradoSinDevolver403(): void
+    {
+        $mockSp = $this->createMock(StoredProcedureCaller::class);
+        $mockGoogleAuth = $this->createStub(GoogleAuthService::class);
+        $jwt = new JwtService();
+
+        $mockGoogleAuth->method('verifyIdToken')->willReturn([
+            'sub'         => 'google_sub_borrado',
+            'email'       => 'borrado@prueba.com',
+            'name'        => 'Pedro Paz',
+            'given_name'  => 'Pedro',
+            'family_name' => 'Paz',
+            'picture'     => '',
+        ]);
+
+        $mockSp->expects($this->once())
+            ->method('callSingle')
+            ->with('sp_turistas_obtener_por_google_sub', ['google_sub_borrado'])
+            ->willReturn(['turistas_id' => 77, 'activo' => 0, 'borrado' => 1]);
+
+        $mockSp->expects($this->once())
+            ->method('call')
+            ->with(
+                'sp_turistas_actualizar',
+                $this->callback(static fn (array $p): bool => $p[0] === 77 && $p[9] === 1 && $p[10] === 0)
+            )
+            ->willReturn([]);
+
+        $controller = new AuthController($mockSp, $jwt, $mockGoogleAuth);
+        $response = $controller->googleLogin(new Request('POST', '/api/v1/auth/google', [], ['id_token' => 'ok']));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $body = json_decode($response->getBody(), true);
+        $this->assertSame(77, $body['data']['turista']['id']);
+    }
+
+    public function testGoogleLoginRechazaTuristaSuspendidoNoBorrado(): void
+    {
+        $mockSp = $this->createStub(StoredProcedureCaller::class);
+        $mockGoogleAuth = $this->createStub(GoogleAuthService::class);
+        $jwt = new JwtService();
+
+        $mockGoogleAuth->method('verifyIdToken')->willReturn([
+            'sub'   => 'google_sub_susp',
+            'email' => 'susp@prueba.com',
+            'name'  => 'Suspendido',
+        ]);
+
+        $mockSp->method('callSingle')
+            ->willReturn(['turistas_id' => 88, 'activo' => 0, 'borrado' => 0]);
+
+        $controller = new AuthController($mockSp, $jwt, $mockGoogleAuth);
+        $this->expectException(ForbiddenException::class);
+        $controller->googleLogin(new Request('POST', '/api/v1/auth/google', [], ['id_token' => 'ok']));
+    }
+
+    public function testGoogleLoginReactivaSiSpCrearChocaConTuristaBorrado(): void
+    {
+        $mockSp = $this->createStub(StoredProcedureCaller::class);
+        $mockGoogleAuth = $this->createStub(GoogleAuthService::class);
+        $jwt = new JwtService();
+
+        $mockGoogleAuth->method('verifyIdToken')->willReturn([
+            'sub'   => 'google_sub_dup_borrado',
+            'email' => 'dup@prueba.com',
+            'name'  => 'Laura',
+        ]);
+
+        $mockSp->method('callSingle')
+            ->willReturn(null);
+
+        $mockSp->method('callWithOut')
+            ->willThrowException(new ConflictException('Duplicado', 'REGISTRO_DUPLICADO'));
+
+        $updated = false;
+        $mockSp->method('call')->willReturnCallback(static function (string $sp, array $params) use (&$updated): array {
+            if ($sp === 'sp_turistas_obtener' && $params === [0]) {
+                return [
+                    ['turistas_id' => 91, 'google_sub' => 'google_sub_dup_borrado', 'borrado' => 1, 'activo' => 0],
+                ];
+            }
+            if ($sp === 'sp_turistas_actualizar' && $params[0] === 91 && $params[9] === 1 && $params[10] === 0) {
+                $updated = true;
+                return [];
+            }
+            return [];
+        });
+
+        $controller = new AuthController($mockSp, $jwt, $mockGoogleAuth);
+        $response = $controller->googleLogin(new Request('POST', '/api/v1/auth/google', [], ['id_token' => 'ok']));
+
+        $this->assertTrue($updated);
+        $this->assertSame(200, $response->getStatusCode());
+        $body = json_decode($response->getBody(), true);
+        $this->assertSame(91, $body['data']['turista']['id']);
     }
 }

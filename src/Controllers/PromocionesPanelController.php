@@ -12,6 +12,7 @@ use App\Database\SchemaInspector;
 use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
+use App\Domain\Exceptions\HttpException;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
 use App\Support\Actividad;
@@ -88,6 +89,9 @@ final class PromocionesPanelController
 
         $d = $this->datos($b, null, $user);
         $categoriaId = $d['categoria_id'] ?? (int) $comercio['categoria_id'];
+        $circuitoId = isset($b['circuito_id']) && (int) $b['circuito_id'] > 0
+            ? (int) $b['circuito_id']
+            : (($comercio['circuito_id'] ?? null) !== null ? (int) $comercio['circuito_id'] : null);
         $orden = $d['orden'] ?? 100;
         $creadoPor = (int) ($user['usuario_id'] ?? 0);
 
@@ -108,15 +112,20 @@ final class PromocionesPanelController
                 $d['cupos_totales'],
                 $d['cupos_totales'],
                 $creadoPor,
-                null,
+                $circuitoId,
                 $categoriaId,
                 $orden,
             ]);
-        } catch (\Throwable) {
+        } catch (HttpException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            if ((new SpCrudAdapter($this->sp))->disponible()) {
+                throw $e;
+            }
             $pdo = Database::getConnection();
-            $circuitoId = !SchemaInspector::isNullable('promociones', 'circuitosturisticos_id', $pdo)
-                ? ($comercio['circuito_id'] !== null ? (int) $comercio['circuito_id'] : null)
-                : null;
+            $circuitoPdo = $circuitoId ?? (!SchemaInspector::isNullable('promociones', 'circuitosturisticos_id', $pdo)
+                ? (($comercio['circuito_id'] ?? null) !== null ? (int) $comercio['circuito_id'] : null)
+                : null);
 
             $cols = [
                 'comercio_id', 'categoria_id', 'circuitosturisticos_id', 'titulo', 'descripcion',
@@ -125,7 +134,7 @@ final class PromocionesPanelController
                 'stock_total', 'stock_disponible', 'estado', 'creado_por', 'activo',
             ];
             $vals = [
-                $comercioId, $categoriaId, $circuitoId, $d['titulo'], $d['descripcion'],
+                $comercioId, $categoriaId, $circuitoPdo, $d['titulo'], $d['descripcion'],
                 $d['modalidad_id'], $d['modalidad_personalizada'], $d['fecha_desde'], $d['fecha_hasta'],
                 $d['dias_validos'], $d['hora_desde'], $d['hora_hasta'], $d['condiciones'],
                 $d['cupos_totales'], $d['cupos_totales'], 'BORRADOR', $creadoPor, 1,
@@ -174,7 +183,8 @@ final class PromocionesPanelController
             throw new ConflictException('Una promoción finalizada o dada de baja no se puede editar.', 'PROMOCION_CERRADA');
         }
 
-        $d = $this->datos($request->getParsedBody(), $actual, $user);
+        $b = $request->getParsedBody();
+        $d = $this->datos($b, $actual, $user);
         $emitidos = (int) ($actual['emitidos'] ?? 0);
 
         if ($d['cupos_totales'] < $emitidos) {
@@ -185,6 +195,9 @@ final class PromocionesPanelController
 
         $promoId = (int) $actual['promocion_id'];
         $categoriaId = $d['categoria_id'] ?? (int) $actual['categoria_id'];
+        $circuitoId = isset($b['circuito_id']) && (int) $b['circuito_id'] > 0
+            ? (int) $b['circuito_id']
+            : (($actual['circuito_id'] ?? null) !== null ? (int) $actual['circuito_id'] : null);
         $orden = $d['orden'] ?? (int) ($actual['orden'] ?? 100);
         $stockDisponible = $d['cupos_totales'] - $emitidos;
 
@@ -206,13 +219,18 @@ final class PromocionesPanelController
                 $stockDisponible,
                 $actual['estado'],
                 (int) $actual['creado_por'],
-                null,
+                $circuitoId,
                 $categoriaId,
                 1,
                 0,
                 $orden,
             ]);
-        } catch (\Throwable) {
+        } catch (HttpException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            if ((new SpCrudAdapter($this->sp))->disponible()) {
+                throw $e;
+            }
             $pdo = Database::getConnection();
             $sets = [
                 'titulo = ?', 'descripcion = ?', 'modalidad_id = ?', 'modalidad_personalizada = ?',

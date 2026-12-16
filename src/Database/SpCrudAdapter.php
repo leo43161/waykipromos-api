@@ -390,8 +390,14 @@ final class SpCrudAdapter
 
     public function cambiarEstadoUsuario(int $usuarioId, string $estado): void
     {
+        $activo = $estado === 'ACTIVO' ? 1 : 0;
+        $this->safeCall($activo === 1 ? 'sp_usuarios_activar' : 'sp_usuarios_desactivar', [$usuarioId]);
+
         $u = $this->obtenerUsuarioPorId($usuarioId);
         if ($u === null) {
+            return;
+        }
+        if (strtoupper((string) ($u['estado'] ?? '')) === $estado && (int) ($u['activo'] ?? -1) === $activo) {
             return;
         }
         $this->sp->call('sp_usuarios_actualizar', [
@@ -401,7 +407,7 @@ final class SpCrudAdapter
             $u['telefono'] ?? null,
             $u['localidad_id'] ?? null,
             $estado,
-            $estado === 'ACTIVO' ? 1 : 0,
+            $activo,
             (int) ($u['borrado'] ?? 0),
             $u['comercio_id'] ?? null,
         ]);
@@ -589,6 +595,9 @@ final class SpCrudAdapter
 
     public function actualizarComercio(int $comercioId, array $d, array $actual): void
     {
+        $estadoActual = (string) ($actual['estado_autorizacion'] ?? 'AUTORIZADO');
+        $activoActual = (int) ($actual['activo'] ?? ($estadoActual === 'AUTORIZADO' ? 1 : 0));
+
         $this->llamarActualizarComercio(
             $comercioId,
             $d['nombre'],
@@ -597,10 +606,10 @@ final class SpCrudAdapter
             (int) $d['localidad_id'],
             $d['email_contacto'],
             $d['telefono_contacto'],
-            (string) ($actual['estado_autorizacion'] ?? 'AUTORIZADO'),
+            $estadoActual,
             $actual['observaciones_autorizacion'] ?? null,
             $actual['autorizado_en'] ?? null,
-            1,
+            $activoActual,
             0,
             (string) ($d['cuit'] ?? ($actual['cuit'] ?? ''))
         );
@@ -608,9 +617,13 @@ final class SpCrudAdapter
 
     public function cambiarEstadoComercio(array $actual, string $estado, string $motivo): void
     {
+        $comercioId = (int) $actual['comercio_id'];
+        $activo = $estado === 'AUTORIZADO' ? 1 : 0;
+        $this->safeCall($activo === 1 ? 'sp_comercios_activar' : 'sp_comercios_desactivar', [$comercioId]);
+
         $ahora = date('Y-m-d H:i:s');
         $this->llamarActualizarComercio(
-            (int) $actual['comercio_id'],
+            $comercioId,
             $actual['nombre'],
             (int) $actual['categoria_id'],
             $actual['direccion'],
@@ -620,7 +633,7 @@ final class SpCrudAdapter
             $estado,
             $motivo !== '' ? $motivo : null,
             $estado === 'AUTORIZADO' ? $ahora : ($actual['autorizado_en'] ?? null),
-            1,
+            $activo,
             0,
             (string) ($actual['cuit'] ?? '')
         );
@@ -789,8 +802,15 @@ final class SpCrudAdapter
 
     public function cambiarEstadoPromocion(array $actual, string $estado): void
     {
+        $promoId = (int) $actual['promocion_id'];
+        if ($estado === 'PUBLICADA') {
+            $this->safeCall('sp_promociones_activar', [$promoId]);
+        } elseif ($estado === 'BAJA') {
+            $this->safeCall('sp_promociones_desactivar', [$promoId]);
+        }
+
         $this->sp->call('sp_promociones_actualizar', [
-            (int) $actual['promocion_id'],
+            $promoId,
             (int) $actual['comercio_id'],
             $actual['titulo'],
             $actual['descripcion'] ?? null,
@@ -1180,12 +1200,16 @@ final class SpCrudAdapter
                 return ['resultado' => 'CUPON_YA_CANJEADO'];
             }
 
-            $this->sp->call('sp_cupones_actualizar', [
-                $cuponId,
-                $fila['vence_en'],
-                'CANJEADO',
-                1,
-            ]);
+            // Verificar si sp_canjes_crear (o trigger) ya marcó el cupón como CANJEADO; si no, actualizar vía SP
+            $cuponDespues = $this->safeCallSingle('sp_cupones_obtener', [$cuponId]);
+            if (strtoupper((string) ($cuponDespues['estado'] ?? '')) !== 'CANJEADO') {
+                $this->sp->call('sp_cupones_actualizar', [
+                    $cuponId,
+                    $fila['vence_en'],
+                    'CANJEADO',
+                    1,
+                ]);
+            }
 
             return [
                 'resultado'   => 'CANJEADO',
