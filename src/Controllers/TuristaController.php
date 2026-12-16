@@ -11,6 +11,7 @@ use App\Database\SchemaInspector;
 use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\NotFoundException;
+use App\Domain\Exceptions\UnauthorizedException;
 use App\Support\Formato;
 
 final class TuristaController
@@ -108,69 +109,11 @@ final class TuristaController
         $user = $request->getAttribute('user') ?? [];
         $turistaId = (int) ($user['turistas_id'] ?? 0);
 
-        try {
-            $this->sp->call('sp_turistas_anonimizar', [$turistaId]);
-            return Response::ok(['mensaje' => 'Borramos tu cuenta y tus datos personales.']);
-        } catch (\Throwable) {}
-
-        $crud = new SpCrudAdapter($this->sp);
-        if ($crud->disponible()) {
-            $crud->anonimizarTurista($turistaId);
-            return Response::ok(['mensaje' => 'Borramos tu cuenta y tus datos personales.']);
+        if ($turistaId <= 0) {
+            throw new UnauthorizedException('Tu sesión terminó. Ingresá de nuevo.', 'SESION_INVALIDA');
         }
 
-        $pdo = Database::getConnection();
-        $cuNotDel = SchemaInspector::notDeleted('cupones', '', $pdo);
-        $hasBorradoTuristas = SchemaInspector::hasColumn('turistas', 'borrado', $pdo);
-
-        $pdo->beginTransaction();
-        try {
-            // 1. Devolver stock de cupones sin usar (EMITIDO)
-            $stmtCount = $pdo->prepare("
-                SELECT promocion_id, COUNT(*) AS n
-                FROM cupones
-                WHERE turistas_id = :id AND estado = 'EMITIDO' AND {$cuNotDel}
-                GROUP BY promocion_id
-            ");
-            $stmtCount->execute(['id' => $turistaId]);
-            $devoluciones = $stmtCount->fetchAll() ?: [];
-
-            $stmtStock = $pdo->prepare('
-                UPDATE promociones
-                SET stock_disponible = CASE WHEN stock_disponible + :n1 > stock_total THEN stock_total ELSE stock_disponible + :n2 END
-                WHERE promocion_id = :pid
-            ');
-            foreach ($devoluciones as $dev) {
-                $n = (int) $dev['n'];
-                $stmtStock->execute(['n1' => $n, 'n2' => $n, 'pid' => (int) $dev['promocion_id']]);
-            }
-
-            // 2. Anular cupones emitidos
-            $stmtAnular = $pdo->prepare("UPDATE cupones SET estado = 'ANULADO' WHERE turistas_id = :id AND estado = 'EMITIDO'");
-            $stmtAnular->execute(['id' => $turistaId]);
-
-            // 3. Anonimizar datos personales conservando lo estadístico
-            $setBorrado = $hasBorradoTuristas ? ', borrado = 1' : '';
-            $stmtAnon = $pdo->prepare("
-                UPDATE turistas
-                SET google_sub = :sub, email = :email, email_verified = NULL,
-                    nombre_completo = NULL, foto_url = NULL, nombre = NULL, apellido = NULL,
-                    activo = 0{$setBorrado}
-                WHERE turistas_id = :id
-            ");
-            $stmtAnon->execute([
-                'sub'   => 'borrado-' . $turistaId,
-                'email' => 'borrado-' . $turistaId . '@invalid',
-                'id'    => $turistaId,
-            ]);
-
-            $pdo->commit();
-        } catch (\Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
-        }
+        $this->sp->call('sp_turistas_eliminar', [$turistaId]);
 
         return Response::ok(['mensaje' => 'Borramos tu cuenta y tus datos personales.']);
     }

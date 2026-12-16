@@ -354,12 +354,12 @@ paths:
   /turista/cuenta:
     delete:
       tags: [Turista]
-      summary: Baja y anonimización de la cuenta del turista
-      description: Borra datos personales, anula cupones `EMITIDO` y restituye los cupos a las promociones.
+      summary: Eliminación de la cuenta del turista
+      description: Elimina la cuenta del turista autenticado ejecutando `sp_turistas_eliminar(p_turistas_id)` con el `turistas_id` obtenido del JWT.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
-          description: Cuenta anonimizada
+          description: Cuenta eliminada
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OkMensaje' }

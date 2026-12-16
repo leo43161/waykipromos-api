@@ -74,7 +74,7 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 | Método | Endpoint | Controlador | Contrato |
 | :---: | :--- | :--- | :--- |
 | `GET` | `/turista/perfil` | `TuristaController@perfil` | `{ id, nombre, apellido, nombre_completo, email, foto_url, creado_el, encuesta_respondida, cupones: { para_usar, usados, vencidos } }`. |
-| `DELETE` | `/turista/cuenta` | `TuristaController@borrarCuenta` | Anonimiza datos personales, anula cupones `EMITIDO` y restituye `stock_disponible`. |
+| `DELETE` | `/turista/cuenta` | `TuristaController@borrarCuenta` | Elimina la cuenta del turista autenticado invocando únicamente `sp_turistas_eliminar(p_turistas_id)`. |
 | `GET` | `/turista/encuesta` | `TuristaEncuestaController@ver` | Devuelve `null` si no respondió, o `{ respondida_el, rango_edad, duracion, motivo, compania, medio, provincia, pais }` (con `null` en `provincia` o `pais` según corresponda). |
 | `POST` | `/turista/encuesta` | `TuristaEncuestaController@guardar` | Body: `{ rango_edad_id, duracion_id, motivo_id, compania_id, medio_id, provincia_id? , pais_id? }` (exactamente uno entre `provincia_id` y `pais_id`). Devuelve el mismo objeto con `provincia` y `pais`. |
 | `GET` | `/turista/cupones` | `TuristaCuponesController@listar` | Listado de cupones del turista (`VENCIDO` calculado dinámicamente al leer). |

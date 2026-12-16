@@ -38,7 +38,7 @@
 | Endpoint | SPs Instalados Usados | Estado |
 | :--- | :--- | :---: |
 | `GET /turista/perfil` | `sp_turistas_obtener`, `sp_encuestas_turisticas_obtener(0)`, `sp_cupones_obtener(0)` | 🟢 Implementado y verificado |
-| `DELETE /turista/cuenta` | `sp_cupones_obtener(0)`, `sp_cupones_actualizar`, `sp_promociones_obtener`, `sp_promociones_actualizar`, `sp_turistas_actualizar` | 🟢 Implementado |
+| `DELETE /turista/cuenta` | `sp_turistas_eliminar(p_turistas_id)` | 🟢 Implementado |
 | `GET /turista/encuesta` | `sp_encuestas_turisticas_obtener(0)` + 7 catálogos `sp_*_obtener(0)` | 🟢 Implementado y verificado |
 | `POST /turista/encuesta` | `sp_encuestas_turisticas_crear` / `sp_encuestas_turisticas_actualizar` | 🟢 Implementado *(requiere catálogos poblados)* |
 | `POST /turista/cupones` | `LocalStore::withLock` + `sp_encuestas_turisticas_obtener(0)` + `sp_promociones_obtener` + `sp_cupones_obtener(0)` + `sp_cupones_crear` + `sp_promociones_actualizar` | 🟢 Implementado |
