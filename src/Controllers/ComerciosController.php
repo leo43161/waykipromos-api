@@ -114,7 +114,7 @@ final class ComerciosController
 
         Actividad::registrar($request, 'COMERCIO_CREADO', sprintf('%s dio de alta a %s', $user['nombre'] ?? 'Usuario', $d['nombre']), $id, 'comercio', $id);
 
-        return Response::ok(self::comercio($this->buscar($request, $id)), null, 201);
+        return Response::ok(self::comercio($this->buscar($request, $id)) + ['p_id_generado' => $id], null, 201);
     }
 
     public function editar(Request $request, array $params): Response
@@ -392,18 +392,27 @@ final class ComerciosController
 
     private static function datos(array $b, ?array $actual): array
     {
-        $v = static fn (string $campo) => trim((string) (array_key_exists($campo, $b) ? $b[$campo] : ($actual[$campo] ?? '')));
-        $cuitRaw = $v('cuit');
+        $leer = static function (string $campo, ?string $alias = null) use ($b, $actual): mixed {
+            if (array_key_exists($campo, $b)) {
+                return $b[$campo];
+            }
+            if ($alias !== null && array_key_exists($alias, $b)) {
+                return $b[$alias];
+            }
+            return $actual[$campo] ?? null;
+        };
+        $v = static fn (string $campo, ?string $alias = null): string => trim((string) ($leer($campo, $alias) ?? ''));
+        $cuitRaw = $v('cuit', 'p_cuit');
         $cuitNormalizado = preg_replace('/[\s-]+/', '', $cuitRaw) ?? '';
 
         $d = [
-            'nombre'            => $v('nombre'),
+            'nombre'            => $v('nombre', 'p_nombre'),
             'cuit'              => $cuitNormalizado,
-            'categoria_id'      => (int) (array_key_exists('categoria_id', $b) ? $b['categoria_id'] : ($actual['categoria_id'] ?? 0)),
-            'direccion'         => $v('direccion'),
-            'localidad_id'      => (int) (array_key_exists('localidad_id', $b) ? $b['localidad_id'] : ($actual['localidad_id'] ?? 0)),
-            'email_contacto'    => $v('email_contacto') ?: null,
-            'telefono_contacto' => $v('telefono_contacto') ?: null,
+            'categoria_id'      => (int) ($leer('categoria_id', 'p_categoria_id') ?? 0),
+            'direccion'         => $v('direccion', 'p_direccion'),
+            'localidad_id'      => (int) ($leer('localidad_id', 'p_localidad_id') ?? 0),
+            'email_contacto'    => $v('email_contacto', 'p_email_contacto') ?: null,
+            'telefono_contacto' => $v('telefono_contacto', 'p_telefono_contacto') ?: null,
         ];
 
         $cuitError = null;

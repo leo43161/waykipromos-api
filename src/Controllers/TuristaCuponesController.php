@@ -29,7 +29,8 @@ final class TuristaCuponesController
     public function emitir(Request $request): Response
     {
         $turistaId = (int) ($request->getAttribute('user')['turistas_id'] ?? 0);
-        $promocionId = (int) ($request->getParsedBody()['promocion_id'] ?? 0);
+        $body = $request->getParsedBody();
+        $promocionId = (int) ($body['promocion_id'] ?? $body['p_promocion_id'] ?? 0);
         if ($promocionId <= 0) {
             throw new ValidationException('Falta la promoción.', ['promocion_id' => 'Requerido']);
         }
@@ -95,7 +96,9 @@ final class TuristaCuponesController
             $cupon['cupon_id'] = (int) $r['cupon_id'];
         }
 
-        return Response::ok(Formato::cupon($cupon), null, ($r['resultado'] ?? '') === 'EMITIDO' ? 201 : 200);
+        $cuponDto = Formato::cupon($cupon) + ['p_id_generado' => (int) ($cupon['cupon_id'] ?? 0)];
+
+        return Response::ok($cuponDto, null, ($r['resultado'] ?? '') === 'EMITIDO' ? 201 : 200);
     }
 
     public function listar(Request $request): Response

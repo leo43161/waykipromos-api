@@ -98,15 +98,22 @@ final class TuristaEncuestaController
         $ids = [];
         $faltan = [];
 
-        foreach (['rango_edad_id', 'duracion_id', 'motivo_id', 'compania_id', 'medio_id'] as $campo) {
-            $ids[$campo] = (int) ($b[$campo] ?? 0);
+        $aliases = [
+            'rango_edad_id' => 'p_rango_edad_id',
+            'duracion_id'   => 'p_duracion_id',
+            'motivo_id'     => 'p_motivos_visita_motivo_id',
+            'compania_id'   => 'p_companias_companias_id',
+            'medio_id'      => 'p_rrss_rrss_id',
+        ];
+        foreach ($aliases as $campo => $alias) {
+            $ids[$campo] = (int) ($b[$campo] ?? $b[$alias] ?? 0);
             if ($ids[$campo] <= 0) {
                 $faltan[$campo] = 'Requerido';
             }
         }
 
-        $provincia = (int) ($b['provincia_id'] ?? 0);
-        $pais = (int) ($b['pais_id'] ?? 0);
+        $provincia = (int) ($b['provincia_id'] ?? $b['p_provincias_provincia_id'] ?? 0);
+        $pais = (int) ($b['pais_id'] ?? $b['p_pais_procedencia_id'] ?? 0);
 
         if (($provincia > 0) === ($pais > 0)) {
             $faltan['provincia_id'] = 'Mandá provincia_id (vive en Argentina) o pais_id (vive en otro país), uno solo.';
@@ -148,7 +155,11 @@ final class TuristaEncuestaController
             $fila['encuesta_id'] = $encuestaId;
         }
 
-        return Response::ok($fila !== null ? self::respuestas($fila) : ($encuestaId > 0 ? ['id' => $encuestaId] : []));
+        $idFinal = (int) ($fila['encuesta_id'] ?? $encuestaId);
+        $payload = ($fila !== null ? self::respuestas($fila) : ($idFinal > 0 ? ['id' => $idFinal] : []))
+            + ['p_id_generado' => $idFinal];
+
+        return Response::ok($payload);
     }
 
     public static function respuestas(array $fila): array

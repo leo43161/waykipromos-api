@@ -74,9 +74,9 @@ final class UsuariosPanelController
         $this->exigirAdministra($user, $rol);
 
         $comercioId = $rol === 'admin_ente' || $rol === 'superadmin' ? null
-            : (Acceso::comercio($user, $b['comercio_id'] ?? null) ?? throw new ValidationException('Elegí el comercio.', ['comercio_id' => 'Requerido']));
+            : (Acceso::comercio($user, $b['comercio_id'] ?? $b['p_comercio_id'] ?? null) ?? throw new ValidationException('Elegí el comercio.', ['comercio_id' => 'Requerido']));
 
-        $usuario = strtolower(trim((string) ($b['usuario'] ?? '')));
+        $usuario = strtolower(trim((string) ($b['usuario'] ?? $b['p_nombreu'] ?? '')));
         $nombre = trim((string) ($b['nombre'] ?? ''));
 
         $err = array_filter([
@@ -93,7 +93,7 @@ final class UsuariosPanelController
         $temporal = isset($b['password']) ? null : self::claveTemporal();
         $passwordHash = password_hash($temporal ?? (string) $b['password'], PASSWORD_DEFAULT);
         $email = trim((string) ($b['email'] ?? '')) ?: null;
-        $telefono = trim((string) ($b['telefono'] ?? '')) ?: null;
+        $telefono = trim((string) ($b['telefono'] ?? $b['p_telefono'] ?? '')) ?: null;
         $asignadoPor = (int) ($user['usuario_id'] ?? 0) ?: null;
 
         $id = 0;
@@ -130,7 +130,9 @@ final class UsuariosPanelController
         $nuevoFila = $this->obtenerUno($id);
         $nuevo = self::usuario($nuevoFila ?? ['usuario_id' => $id, 'nombreu' => $usuario, 'nombre' => $nombre, 'rol' => $rol, 'estado' => 'ACTIVO']);
 
-        return Response::ok($temporal === null ? $nuevo : $nuevo + ['password_temporal' => $temporal], null, 201);
+        $respuesta = ($temporal === null ? $nuevo : $nuevo + ['password_temporal' => $temporal]) + ['p_id_generado' => $id];
+
+        return Response::ok($respuesta, null, 201);
     }
 
     public function editar(Request $request, array $params): Response

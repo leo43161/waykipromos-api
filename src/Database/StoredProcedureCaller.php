@@ -52,6 +52,88 @@ class StoredProcedureCaller
     }
 
     /**
+     * Calls a stored procedure with one or more OUT parameters and returns an
+     * associative map [paramName => value] (e.g. ['p_id_generado' => 42]).
+     *
+     * @param string $spName
+     * @param list<mixed> $inParams
+     * @param list<string> $outVars
+     * @return array<string, int|string|null>
+     * @throws Throwable
+     */
+    public function callWithOuts(string $spName, array $inParams = [], array $outVars = ['p_id_generado']): array
+    {
+        $pdo = $this->getPdo();
+        if (!SchemaInspector::hasProcedure($spName, $pdo)) {
+            throw new \RuntimeException("Stored procedure {$spName} not available.");
+        }
+
+        $cleanNames = [];
+        $sessionVars = [];
+        $selectParts = [];
+        foreach ($outVars as $rawVar) {
+            $name = ltrim($rawVar, '@');
+            if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $name)) {
+                throw new \InvalidArgumentException("Invalid OUT parameter name: {$rawVar}");
+            }
+            $cleanNames[] = $name;
+            $sessionVars[] = '@' . $name;
+            $selectParts[] = "@{$name} AS `{$name}`";
+        }
+
+        $placeholders = array_merge(
+            array_fill(0, count($inParams), '?'),
+            $sessionVars
+        );
+        $callQuery = "CALL {$spName}(" . implode(', ', $placeholders) . ')';
+
+        try {
+            $stmt = $pdo->prepare($callQuery);
+            $stmt->execute($inParams);
+
+            $firstRow = null;
+            try {
+                if ($stmt->columnCount() > 0) {
+                    $fetched = $stmt->fetch(PDO::FETCH_ASSOC);
+                    if (is_array($fetched)) {
+                        $firstRow = $fetched;
+                    }
+                }
+                while ($stmt->nextRowset()) {
+                    // Drenar result sets adicionales del SP antes de consultar variables OUT
+                }
+            } catch (PDOException) {
+                // Algunos drivers/SPs sin result set lanzan HY000 en nextRowset()
+            }
+            $stmt->closeCursor();
+
+            if ($selectParts === []) {
+                return [];
+            }
+
+            $selectStmt = $pdo->query('SELECT ' . implode(', ', $selectParts));
+            $result = $selectStmt ? $selectStmt->fetch(PDO::FETCH_ASSOC) : false;
+            if ($selectStmt) {
+                $selectStmt->closeCursor();
+            }
+
+            $out = [];
+            foreach ($cleanNames as $name) {
+                $val = is_array($result) && array_key_exists($name, $result) ? $result[$name] : null;
+                if ($val === null && is_array($firstRow)) {
+                    $val = $firstRow[$name]
+                        ?? ($name === 'p_id_generado' ? ($firstRow['id_generado'] ?? $firstRow['id'] ?? null) : null);
+                }
+                $out[$name] = $val;
+            }
+
+            return $out;
+        } catch (PDOException $e) {
+            $this->handleSqlException($e);
+        }
+    }
+
+    /**
      * Calls a stored procedure that has an OUT parameter for generated ID (e.g. OUT p_id_generado).
      *
      * @param string $spName
@@ -62,50 +144,10 @@ class StoredProcedureCaller
      */
     public function callWithOut(string $spName, array $inParams = [], string $outVar = '@p_id_generado'): int|string|null
     {
-        $pdo = $this->getPdo();
-        if (!SchemaInspector::hasProcedure($spName, $pdo)) {
-            throw new \RuntimeException("Stored procedure {$spName} not available.");
-        }
-        $inPlaceholders = count($inParams) > 0 ? implode(', ', array_fill(0, count($inParams), '?')) . ", {$outVar}" : $outVar;
-        $callQuery = "CALL {$spName}({$inPlaceholders})";
+        $name = ltrim($outVar, '@');
+        $outs = $this->callWithOuts($spName, $inParams, [$name]);
 
-        try {
-            $stmt = $pdo->prepare($callQuery);
-            $stmt->execute($inParams);
-
-            $rowsetId = null;
-            try {
-                if ($stmt->columnCount() > 0) {
-                    $firstRow = $stmt->fetch(PDO::FETCH_ASSOC);
-                    if (is_array($firstRow)) {
-                        $rowsetId = $firstRow['p_id_generado']
-                            ?? $firstRow['id_generado']
-                            ?? $firstRow['id']
-                            ?? null;
-                    }
-                }
-                while ($stmt->nextRowset()) {
-                    // Drenar result sets adicionales del SP antes de consultar la variable OUT
-                }
-            } catch (PDOException) {
-                // Algunos drivers/SPs sin result set lanzan HY000 en nextRowset()
-            }
-            $stmt->closeCursor();
-
-            $selectStmt = $pdo->query("SELECT {$outVar} AS id");
-            $result = $selectStmt ? $selectStmt->fetch(PDO::FETCH_ASSOC) : false;
-            if ($selectStmt) {
-                $selectStmt->closeCursor();
-            }
-
-            if (is_array($result) && array_key_exists('id', $result) && $result['id'] !== null) {
-                return $result['id'];
-            }
-
-            return $rowsetId;
-        } catch (PDOException $e) {
-            $this->handleSqlException($e);
-        }
+        return $outs[$name] ?? null;
     }
 
     /**

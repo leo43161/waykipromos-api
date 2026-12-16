@@ -4,11 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Controllers\AuthController;
+use App\Controllers\TuristaCuponesController;
 use App\Controllers\TuristaEncuestaController;
+use App\Core\Http\Request;
+use App\Database\SchemaInspector;
 use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
+use App\Services\GoogleAuthService;
+use App\Services\JwtService;
 use App\Support\Formato;
 use App\Support\LocalStore;
+use PDO;
+use PDOStatement;
 use PHPUnit\Framework\TestCase;
 
 final class OutParametersResponseTest extends TestCase
@@ -220,6 +228,130 @@ final class OutParametersResponseTest extends TestCase
 
         $this->assertSame(9123, $dto['id']);
         $this->assertSame($res['codigo'], $dto['codigo']);
+    }
+
+    public function testCallWithOutsSoportaMultiplesParametrosOut(): void
+    {
+        SchemaInspector::reset();
+
+        $mockPdo = $this->createMock(PDO::class);
+        $mockPdo->method('getAttribute')->willReturn('mysql');
+
+        $routinesStmt = $this->createStub(PDOStatement::class);
+        $routinesStmt->method('fetchAll')->willReturn(['sp_demo_multi_out']);
+
+        $callStmt = $this->createMock(PDOStatement::class);
+        $callStmt->expects($this->once())->method('execute')->with(['abc', 123])->willReturn(true);
+        $callStmt->method('columnCount')->willReturn(0);
+        $callStmt->method('nextRowset')->willReturn(false);
+        $callStmt->expects($this->once())->method('closeCursor')->willReturn(true);
+
+        $selectOutStmt = $this->createMock(PDOStatement::class);
+        $selectOutStmt->method('fetch')->willReturn([
+            'p_id_generado' => 456,
+            'p_estado_out'  => 'OK',
+        ]);
+        $selectOutStmt->expects($this->once())->method('closeCursor')->willReturn(true);
+
+        $mockPdo->expects($this->once())
+            ->method('prepare')
+            ->with('CALL sp_demo_multi_out(?, ?, @p_id_generado, @p_estado_out)')
+            ->willReturn($callStmt);
+
+        $mockPdo->method('query')->willReturnCallback(static function (string $sql) use ($routinesStmt, $selectOutStmt) {
+            if (str_contains($sql, 'information_schema.ROUTINES')) {
+                return $routinesStmt;
+            }
+            if ($sql === 'SELECT @p_id_generado AS `p_id_generado`, @p_estado_out AS `p_estado_out`') {
+                return $selectOutStmt;
+            }
+            return false;
+        });
+
+        $caller = new StoredProcedureCaller($mockPdo);
+        $outs = $caller->callWithOuts('sp_demo_multi_out', ['abc', 123], ['p_id_generado', 'p_estado_out']);
+
+        $this->assertSame([
+            'p_id_generado' => 456,
+            'p_estado_out'  => 'OK',
+        ], $outs);
+    }
+
+    public function testAuthGoogleYCuponesDevuelvenPIdGeneradoYAceptanAliasP(): void
+    {
+        // 1. POST /v1/auth/google devuelve p_id_generado y acepta p_tyc
+        $mockSpAuth = $this->createMock(StoredProcedureCaller::class);
+        $mockGoogle = $this->createStub(GoogleAuthService::class);
+        $mockGoogle->method('verifyIdToken')->willReturn([
+            'sub'         => 'sub_alias_1',
+            'email'       => 'alias@prueba.com',
+            'name'        => 'Lucia Diaz',
+            'given_name'  => 'Lucia',
+            'family_name' => 'Diaz',
+            'picture'     => '',
+        ]);
+        $mockSpAuth->method('callSingle')->willReturn(null);
+        $mockSpAuth->expects($this->once())
+            ->method('callWithOut')
+            ->with('sp_turistas_crear', $this->callback(static fn (array $p): bool => count($p) === 10 && $p[9] === '2026-12-16 10:30:00'))
+            ->willReturn(888);
+
+        $auth = new AuthController($mockSpAuth, new JwtService(), $mockGoogle);
+        $resAuth = $auth->googleLogin(Request::create('POST', '/v1/auth/google', [], [
+            'id_token' => 'tok',
+            'p_tyc'    => '2026-12-16T10:30:00-03:00',
+        ]));
+        $bodyAuth = json_decode($resAuth->getBody(), true);
+        $this->assertSame(200, $resAuth->getStatusCode());
+        $this->assertSame(888, $bodyAuth['data']['p_id_generado']);
+        $this->assertSame(888, $bodyAuth['data']['turista']['id']);
+
+        // 2. POST /v1/turista/cupones acepta p_promocion_id y devuelve p_id_generado
+        $mockSpCup = $this->createStub(StoredProcedureCaller::class);
+        $mockSpCup->method('callSingle')->willReturnCallback(static function (string $sp, array $params): ?array {
+            if ($sp === 'sp_cupones_emitir') {
+                return ['resultado' => 'EMITIDO', 'codigo' => $params[2], 'cupon_id' => 999];
+            }
+            if ($sp === 'sp_cupones_del_turista') {
+                return [
+                    'cupon_id'         => 999,
+                    'codigo'           => $params[1],
+                    'estado_cupon'     => 'EMITIDO',
+                    'emitido_en'       => '2026-12-16 12:00:00',
+                    'vence_en'         => '2026-12-31 23:59:59',
+                    'canjeado_en'      => null,
+                    'promocion_id'     => 201,
+                    'titulo'           => '20% OFF',
+                    'descripcion'      => 'Desc',
+                    'comercio_id'      => 10,
+                    'comercio_nombre'  => 'Bar Tuc',
+                    'localidad_nombre' => 'SMT',
+                    'categoria_id'     => 1,
+                    'categoria_nombre' => 'Gastro',
+                    'descuento_visual' => '20% OFF',
+                    'fecha_inicio'     => '2026-12-01',
+                    'fecha_fin'        => '2026-12-31',
+                    'dias_validos'     => null,
+                    'hora_inicio'      => null,
+                    'hora_fin'         => null,
+                    'stock_disponible' => 9,
+                    'stock_total'      => 10,
+                    'imagen_url'       => null,
+                    'destacada'        => false,
+                ];
+            }
+            return null;
+        });
+
+        $cuponCtrl = new TuristaCuponesController($mockSpCup);
+        $resCup = $cuponCtrl->emitir(
+            Request::create('POST', '/v1/turista/cupones', [], ['p_promocion_id' => 201])
+                ->withAttribute('user', ['turistas_id' => 888, 'rol' => 'turista'])
+        );
+        $bodyCup = json_decode($resCup->getBody(), true);
+        $this->assertSame(201, $resCup->getStatusCode());
+        $this->assertSame(999, $bodyCup['data']['id']);
+        $this->assertSame(999, $bodyCup['data']['p_id_generado']);
     }
 
     private function rmdirRecursive(string $dir): void

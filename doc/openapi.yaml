@@ -255,6 +255,7 @@ paths:
                     type: object
                     properties:
                       token: { type: string }
+                      p_id_generado: { type: integer, description: 'ID del turista (parámetro OUT de sp_turistas_crear)' }
                       turista:
                         type: object
                         properties:
@@ -264,6 +265,7 @@ paths:
                           apellido: { type: string }
                           foto_url: { type: string }
                           rol: { type: string, example: turista }
+                          tyc_aceptado_el: { type: string, format: date-time, nullable: true }
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -638,6 +640,7 @@ paths:
                       - type: object
                         properties:
                           canje_id: { type: integer }
+                          p_id_generado: { type: integer, description: 'ID del canje generado (OUT de sp_canjes_crear)' }
                           canjeado_el: { type: string, format: date-time }
                       - $ref: '#/components/schemas/CanjeValidado'
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1595,6 +1598,7 @@ components:
             creado_por: { $ref: '#/components/schemas/IdNombre' }
             creado_el: { type: string, format: date-time, nullable: true }
             actualizado_el: { type: string, format: date-time, nullable: true }
+            p_id_generado: { type: integer, description: 'Presente en POST /panel/promociones (OUT de sp_promociones_crear)' }
 
     PromocionInput:
       type: object
@@ -1645,6 +1649,7 @@ components:
       type: object
       properties:
         id: { type: integer }
+        p_id_generado: { type: integer, description: 'Presente en POST /turista/encuesta (OUT de sp_encuestas_turisticas_crear)' }
         respondida_el: { type: string, format: date-time, nullable: true }
         rango_edad: { $ref: '#/components/schemas/IdNombre' }
         duracion: { $ref: '#/components/schemas/IdNombre' }
@@ -1668,6 +1673,7 @@ components:
         email: { type: string, format: email }
         foto_url: { type: string, nullable: true }
         creado_el: { type: string, format: date-time, nullable: true }
+        tyc_aceptado_el: { type: string, format: date-time, nullable: true }
         encuesta_respondida: { type: boolean }
         cupones:
           type: object
@@ -1680,6 +1686,7 @@ components:
       type: object
       properties:
         id: { type: integer }
+        p_id_generado: { type: integer, description: 'Presente en POST /turista/cupones (OUT de sp_cupones_crear)' }
         codigo: { type: string, example: W9BDSXB }
         estado: { type: string, enum: [EMITIDO, CANJEADO, VENCIDO, ANULADO] }
         emitido_el: { type: string, format: date-time, nullable: true }
@@ -1794,11 +1801,13 @@ components:
             usuarios_activos: { type: integer }
             cupones_emitidos: { type: integer }
             cupones_canjeados: { type: integer }
+        p_id_generado: { type: integer, description: 'Presente en POST /panel/comercios (OUT de sp_comercios_crear)' }
 
     UsuarioPanel:
       type: object
       properties:
         id: { type: integer }
+        p_id_generado: { type: integer, description: 'Presente en POST /panel/usuarios (OUT de sp_usuarios_crear)' }
         usuario: { type: string }
         nombre: { type: string }
         email: { type: string, nullable: true }

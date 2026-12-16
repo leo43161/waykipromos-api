@@ -19,6 +19,7 @@ use App\Domain\Exceptions\UnauthorizedException;
 use App\Domain\Exceptions\ValidationException;
 use App\Services\GoogleAuthService;
 use App\Services\JwtService;
+use App\Support\Formato;
 
 class AuthController
 {
@@ -72,11 +73,12 @@ class AuthController
         }
 
         $ahora = date('Y-m-d H:i:s');
+        $tyc = self::resolverFechaTyc($body, $ahora);
 
         if ($turista === null) {
             try {
-                // Alta de nuevo turista (sp_turistas_crear recibe 9 parámetros IN + 1 OUT)
-                $nuevoId = $this->sp->callWithOut('sp_turistas_crear', [
+                // Alta de nuevo turista (sp_turistas_crear recibe 9 o 10 parámetros IN según p_tyc + 1 OUT)
+                $crearParams = [
                     $googleSub,
                     $email,
                     1, // email_verified
@@ -86,7 +88,11 @@ class AuthController
                     $apellido,
                     $ahora, // p_creado_en
                     $ahora, // p_ultimo_acceso
-                ]);
+                ];
+                if (SchemaInspector::procedureHasParameter('sp_turistas_crear', 'p_tyc', true)) {
+                    $crearParams[] = $tyc;
+                }
+                $nuevoId = $this->sp->callWithOut('sp_turistas_crear', $crearParams);
                 $turistaId = (int) $nuevoId;
             } catch (ConflictException $dup) {
                 $borradoId = $this->buscarTuristaBorradoPorGoogleSub($googleSub);
@@ -119,6 +125,10 @@ class AuthController
                 if (SchemaInspector::hasColumn('turistas', 'borrado', $pdo)) {
                     $cols[] = 'borrado';
                     $vals[] = 0;
+                }
+                if (SchemaInspector::hasColumn('turistas', 'tyc', $pdo)) {
+                    $cols[] = 'tyc';
+                    $vals[] = $tyc;
                 }
                 $placeholders = implode(', ', array_fill(0, count($cols), '?'));
                 $stmt = $pdo->prepare('INSERT INTO turistas (' . implode(', ', $cols) . ") VALUES ({$placeholders})");
@@ -178,15 +188,19 @@ class AuthController
 
         $token = $this->jwt->encode($payload, $secret);
 
+        $tycRespuesta = $turista !== null ? ($turista['tyc'] ?? null) : $tyc;
+
         return Response::ok([
-            'token'   => $token,
-            'turista' => [
-                'id'       => $turistaId,
-                'email'    => $email,
-                'nombre'   => $nombre,
-                'apellido' => $apellido,
-                'foto_url' => $fotoUrl,
-                'rol'      => 'turista',
+            'token'         => $token,
+            'p_id_generado' => $turistaId,
+            'turista'       => [
+                'id'              => $turistaId,
+                'email'           => $email,
+                'nombre'          => $nombre,
+                'apellido'        => $apellido,
+                'foto_url'        => $fotoUrl,
+                'rol'             => 'turista',
+                'tyc_aceptado_el' => Formato::fecha($tycRespuesta !== null ? (string) $tycRespuesta : null),
             ],
         ]);
     }
@@ -219,6 +233,19 @@ class AuthController
     public function logout(Request $request): Response
     {
         return Response::ok(['mensaje' => 'Sesión cerrada correctamente']);
+    }
+
+    private static function resolverFechaTyc(array $body, string $default): string
+    {
+        $raw = $body['tyc'] ?? $body['p_tyc'] ?? $body['tyc_aceptado_el'] ?? null;
+        if (is_string($raw) && trim($raw) !== '') {
+            try {
+                return (new \DateTimeImmutable($raw))->format('Y-m-d H:i:s');
+            } catch (\Throwable) {
+                return $default;
+            }
+        }
+        return $default;
     }
 
     private function buscarTuristaBorradoPorGoogleSub(string $googleSub): ?int

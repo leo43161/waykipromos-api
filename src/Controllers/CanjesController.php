@@ -54,7 +54,8 @@ final class CanjesController
         $user = $request->getAttribute('user') ?? [];
         $codigo = self::codigo($request);
         $comercio = Acceso::comercioCanje($user);
-        $obs = mb_substr(trim((string) ($request->getParsedBody()['observaciones'] ?? '')), 0, 500);
+        $body = $request->getParsedBody();
+        $obs = mb_substr(trim((string) ($body['observaciones'] ?? $body['p_observaciones'] ?? '')), 0, 500);
 
         $r = null;
         try {
@@ -81,9 +82,12 @@ final class CanjesController
             (int) ($fila['cupon_id'] ?? 0)
         );
 
+        $canjeId = (int) ($r['canje_id'] ?? 0);
+
         return Response::ok([
-            'canje_id'    => (int) ($r['canje_id'] ?? 0),
-            'canjeado_el' => Formato::fecha($r['canjeado_en'] ?? date('Y-m-d H:i:s')),
+            'canje_id'      => $canjeId,
+            'p_id_generado' => $canjeId,
+            'canjeado_el'   => Formato::fecha($r['canjeado_en'] ?? date('Y-m-d H:i:s')),
         ] + self::cupon($fila), null, 201);
     }
 
@@ -419,7 +423,7 @@ final class CanjesController
     public static function codigo(Request $request): string
     {
         $body = $request->getParsedBody();
-        $texto = $body['codigo'] ?? ($body['qr_hash'] ?? '');
+        $texto = $body['codigo'] ?? $body['p_codigo'] ?? ($body['qr_hash'] ?? '');
         $codigo = Codigo::normalizar($texto);
         if ($codigo === '') {
             throw new ValidationException('Ingresá el código del cupón.', ['codigo' => 'Requerido']);

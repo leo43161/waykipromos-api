@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 
 class AuthControllerTest extends TestCase
 {
-    public function testGoogleLoginCreatesNewTuristaWithNineParameters(): void
+    public function testGoogleLoginCreatesNewTuristaWithTenParametersIncludingTyc(): void
     {
         $mockSp = $this->createMock(StoredProcedureCaller::class);
         $mockGoogleAuth = $this->createMock(GoogleAuthService::class);
@@ -36,13 +36,13 @@ class AuthControllerTest extends TestCase
             ->with('sp_turistas_obtener_por_google_sub', ['google_sub_12345'])
             ->willReturn(null);
 
-        // 2. Verificar que sp_turistas_crear recibe exactamente los 9 parámetros de entrada
+        // 2. Verificar que sp_turistas_crear recibe los 10 parámetros IN vigentes (incluyendo p_tyc)
         $mockSp->expects($this->once())
             ->method('callWithOut')
             ->with(
                 'sp_turistas_crear',
                 $this->callback(function (array $params) {
-                    $this->assertCount(9, $params, 'sp_turistas_crear debe recibir exactamente 9 parámetros');
+                    $this->assertCount(10, $params, 'sp_turistas_crear debe recibir exactamente 10 parámetros IN (con p_tyc)');
                     $this->assertSame('google_sub_12345', $params[0]); // p_google_sub
                     $this->assertSame('turista@prueba.com', $params[1]); // p_email
                     $this->assertSame(1, $params[2]); // p_email_verified
@@ -52,6 +52,7 @@ class AuthControllerTest extends TestCase
                     $this->assertSame('Perez', $params[6]); // p_apellido
                     $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $params[7]); // p_creado_en
                     $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $params[8]); // p_ultimo_acceso
+                    $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $params[9]); // p_tyc
                     return true;
                 })
             )
@@ -66,6 +67,7 @@ class AuthControllerTest extends TestCase
         $body = json_decode($response->getBody(), true);
         $this->assertTrue($body['ok']);
         $this->assertSame(101, $body['data']['turista']['id']);
+        $this->assertNotEmpty($body['data']['turista']['tyc_aceptado_el']);
         $this->assertNotEmpty($body['data']['token']);
     }
 

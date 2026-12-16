@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Controllers\CuponesController;
+use App\Controllers\TuristaCuponesController;
 use App\Core\Container\Container;
 use App\Core\Http\Request;
 use App\Core\Middleware\Pipeline;
@@ -94,42 +94,49 @@ class TuristaCicloVidaTest extends TestCase
     {
         $mockSp = $this->createMock(StoredProcedureCaller::class);
 
-        // Sin cupones previos
-        $mockSp->method('call')
-            ->willReturnCallback(function ($sp, $params) {
-                if ($sp === 'sp_cupones_listar_por_turista') {
-                    return [];
-                }
-                return [];
-            });
-
         $mockSp->method('callSingle')
-            ->willReturnCallback(function ($sp, $params) {
-                if ($sp === 'sp_promociones_obtener') {
+            ->willReturnCallback(static function (string $sp, array $params): ?array {
+                if ($sp === 'sp_cupones_emitir') {
                     return [
-                        'promocion_id'     => 201,
-                        'titulo'           => '30% en Hotelería de Altura',
-                        'comercio_nombre'  => 'Hotel Sol Tafí',
-                        'circuito_nombre'  => 'Valles Calchaquíes',
-                        'estado'           => 'PUBLICADA',
-                        'activo'           => 1,
-                        'stock_disponible' => 15,
-                        'fecha_fin'        => '2026-12-31',
+                        'resultado' => 'EMITIDO',
+                        'codigo'    => $params[2],
+                        'cupon_id'  => 1842,
                     ];
                 }
-                if ($sp === 'sp_cupones_verificar_turista_promo') {
-                    return null;
+                if ($sp === 'sp_cupones_del_turista') {
+                    return [
+                        'cupon_id'         => 1842,
+                        'codigo'           => $params[1],
+                        'estado_cupon'     => 'EMITIDO',
+                        'emitido_en'       => '2026-12-16 12:00:00',
+                        'vence_en'         => '2026-12-31 23:59:59',
+                        'canjeado_en'      => null,
+                        'promocion_id'     => 201,
+                        'titulo'           => '30% en Hotelería de Altura',
+                        'descripcion'      => 'Beneficio turístico en Tafí',
+                        'comercio_id'      => 10,
+                        'comercio_nombre'  => 'Hotel Sol Tafí',
+                        'localidad_nombre' => 'Tafí del Valle',
+                        'categoria_id'     => 1,
+                        'categoria_nombre' => 'Alojamiento',
+                        'descuento_visual' => '30% OFF',
+                        'fecha_inicio'     => '2026-12-01',
+                        'fecha_fin'        => '2026-12-31',
+                        'dias_validos'     => null,
+                        'hora_inicio'      => null,
+                        'hora_fin'         => null,
+                        'stock_disponible' => 14,
+                        'stock_total'      => 15,
+                        'imagen_url'       => null,
+                        'destacada'        => false,
+                    ];
                 }
                 return null;
             });
 
-        $mockSp->method('callWithOut')
-            ->willReturn(1842);
+        $cuponesController = new TuristaCuponesController($mockSp);
 
-        $cuponesController = new CuponesController($mockSp);
-
-        $tokenTurista = $this->generarToken(2, 'turista');
-        $req = Request::create('POST', '/api/v1/cupones', [], ['promocion_id' => 201])
+        $req = Request::create('POST', '/api/v1/turista/cupones', [], ['promocion_id' => 201])
             ->withAttribute('user', [
                 'turistas_id' => 2,
                 'rol'         => 'turista',
@@ -143,41 +150,30 @@ class TuristaCicloVidaTest extends TestCase
         $this->assertTrue($body['ok']);
         $data = $body['data'];
 
-        $this->assertSame(1842, $data['cupon_id']);
-        $this->assertStringStartsWith('WYK-', $data['codigo_cupon']);
-        $this->assertSame(201, $data['promocion_id']);
-        $this->assertSame('30% en Hotelería de Altura', $data['titulo_oferta']);
-        $this->assertSame('Hotel Sol Tafí', $data['comercio']);
-        $this->assertSame('Valles Calchaquíes', $data['circuito']);
-        $this->assertSame(2, $data['turistas_id']);
+        $this->assertSame(1842, $data['id']);
+        $this->assertNotEmpty($data['codigo']);
         $this->assertSame('EMITIDO', $data['estado']);
-        $this->assertNotNull($data['emitido_en']);
-        $this->assertNotNull($data['vence_en']);
-        $this->assertSame('¡Cupón guardado con éxito en tu perfil! Preséntalo en el mostrador del prestador para obtener el beneficio.', $data['mensaje']);
+        $this->assertNotNull($data['emitido_el']);
+        $this->assertNotNull($data['vence_el']);
+        $this->assertSame(201, $data['promocion']['id']);
+        $this->assertSame('30% en Hotelería de Altura', $data['promocion']['titulo']);
+        $this->assertSame('Hotel Sol Tafí', $data['promocion']['comercio']['nombre']);
     }
 
-    public function testRechazaEmisionAlSuperarLimite5CuponesActivos(): void
+    public function testRechazaEmisionSiFaltaEncuestaPrevia(): void
     {
         $mockSp = $this->createMock(StoredProcedureCaller::class);
-
-        // 5 cupones activos existentes
-        $mockSp->method('call')
-            ->willReturnCallback(function ($sp, $params) {
-                if ($sp === 'sp_cupones_listar_por_turista') {
-                    return [
-                        ['cupon_id' => 1, 'estado' => 'EMITIDO', 'vence_en' => date('Y-m-d H:i:s', strtotime('+5 days'))],
-                        ['cupon_id' => 2, 'estado' => 'EMITIDO', 'vence_en' => date('Y-m-d H:i:s', strtotime('+6 days'))],
-                        ['cupon_id' => 3, 'estado' => 'EMITIDO', 'vence_en' => date('Y-m-d H:i:s', strtotime('+7 days'))],
-                        ['cupon_id' => 4, 'estado' => 'EMITIDO', 'vence_en' => date('Y-m-d H:i:s', strtotime('+8 days'))],
-                        ['cupon_id' => 5, 'estado' => 'EMITIDO', 'vence_en' => date('Y-m-d H:i:s', strtotime('+9 days'))],
-                    ];
+        $mockSp->method('callSingle')
+            ->willReturnCallback(static function (string $sp): ?array {
+                if ($sp === 'sp_cupones_emitir') {
+                    return ['resultado' => 'ENCUESTA_PENDIENTE', 'codigo' => null];
                 }
-                return [];
+                return null;
             });
 
-        $cuponesController = new CuponesController($mockSp);
+        $cuponesController = new TuristaCuponesController($mockSp);
 
-        $req = Request::create('POST', '/api/v1/cupones', [], ['promocion_id' => 201])
+        $req = Request::create('POST', '/api/v1/turista/cupones', [], ['promocion_id' => 201])
             ->withAttribute('user', [
                 'turistas_id' => 2,
                 'rol'         => 'turista',

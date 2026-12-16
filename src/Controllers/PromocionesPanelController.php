@@ -79,7 +79,7 @@ final class PromocionesPanelController
         $user = $request->getAttribute('user') ?? [];
         $b = $request->getParsedBody();
 
-        $comercioId = Acceso::comercio($user, $b['comercio_id'] ?? null)
+        $comercioId = Acceso::comercio($user, $b['comercio_id'] ?? $b['p_comercio_id'] ?? null)
             ?? throw new ValidationException('Elegí el comercio.', ['comercio_id' => 'Requerido']);
 
         $comercio = ComerciosController::obtenerUnoPdo($comercioId, $this->sp);
@@ -89,8 +89,9 @@ final class PromocionesPanelController
 
         $d = $this->datos($b, null, $user);
         $categoriaId = $d['categoria_id'] ?? (int) $comercio['categoria_id'];
-        $circuitoId = isset($b['circuito_id']) && (int) $b['circuito_id'] > 0
-            ? (int) $b['circuito_id']
+        $circuitoRaw = $b['circuito_id'] ?? $b['p_circuitosturisticos_id'] ?? null;
+        $circuitoId = $circuitoRaw !== null && (int) $circuitoRaw > 0
+            ? (int) $circuitoRaw
             : (($comercio['circuito_id'] ?? null) !== null ? (int) $comercio['circuito_id'] : null);
         $orden = $d['orden'] ?? 100;
         $creadoPor = (int) ($user['usuario_id'] ?? 0);
@@ -171,7 +172,7 @@ final class PromocionesPanelController
             $id
         );
 
-        return Response::ok(self::promocion($this->buscar($request, $id)), null, 201);
+        return Response::ok(self::promocion($this->buscar($request, $id)) + ['p_id_generado' => $id], null, 201);
     }
 
     public function editar(Request $request, array $params): Response
@@ -464,23 +465,42 @@ final class PromocionesPanelController
 
     private function datos(array $b, ?array $actual, array $user): array
     {
-        $v = static fn (string $campo, mixed $siFalta) => array_key_exists($campo, $b) ? $b[$campo] : $siFalta;
+        $v = static function (string $campo, mixed $siFalta, ?string $alias = null) use ($b): mixed {
+            if (array_key_exists($campo, $b)) {
+                return $b[$campo];
+            }
+            if ($alias !== null && array_key_exists($alias, $b)) {
+                return $b[$alias];
+            }
+            return $siFalta;
+        };
         $err = [];
+        $catPresent = array_key_exists('categoria_id', $b) || array_key_exists('p_categoria_id', $b);
         $d = [
-            'titulo'                  => trim((string) $v('titulo', $actual['titulo'] ?? '')),
-            'descripcion'             => trim((string) $v('descripcion', $actual['descripcion'] ?? '')) ?: null,
-            'condiciones'             => trim((string) $v('condiciones', $actual['condiciones'] ?? '')) ?: null,
-            'modalidad_id'            => (int) $v('modalidad_id', $actual['modalidad_id'] ?? 0),
-            'modalidad_personalizada' => trim((string) $v('modalidad_personalizada', $actual['modalidad_personalizada'] ?? '')) ?: null,
-            'fecha_desde'             => (string) $v('fecha_desde', $actual['fecha_inicio'] ?? ''),
-            'fecha_hasta'             => (string) $v('fecha_hasta', $actual['fecha_fin'] ?? ''),
-            'cupos_totales'           => (int) $v('cupos_totales', $actual['stock_total'] ?? 0),
-            'categoria_id'            => array_key_exists('categoria_id', $b) ? (int) $b['categoria_id'] : null,
+            'titulo'                  => trim((string) $v('titulo', $actual['titulo'] ?? '', 'p_titulo')),
+            'descripcion'             => trim((string) $v('descripcion', $actual['descripcion'] ?? '', 'p_descripcion')) ?: null,
+            'condiciones'             => trim((string) $v('condiciones', $actual['condiciones'] ?? '', 'p_condiciones')) ?: null,
+            'modalidad_id'            => (int) $v('modalidad_id', $actual['modalidad_id'] ?? 0, 'p_modalidad_id'),
+            'modalidad_personalizada' => trim((string) $v('modalidad_personalizada', $actual['modalidad_personalizada'] ?? '', 'p_modalidad_personalizada')) ?: null,
+            'fecha_desde'             => (string) $v('fecha_desde', $actual['fecha_inicio'] ?? '', 'p_fecha_inicio'),
+            'fecha_hasta'             => (string) $v('fecha_hasta', $actual['fecha_fin'] ?? '', 'p_fecha_fin'),
+            'cupos_totales'           => (int) $v('cupos_totales', $actual['stock_total'] ?? 0, 'p_stock_total'),
+            'categoria_id'            => $catPresent ? (int) ($b['categoria_id'] ?? $b['p_categoria_id']) : null,
             'orden'                   => null,
         ];
 
-        $dias = $v('dias_validos', Formato::dias($actual['dias_validos'] ?? null));
+        $dias = $v('dias_validos', Formato::dias($actual['dias_validos'] ?? null), 'p_dias_validos');
+        if (is_string($dias)) {
+            $dias = $dias === '' ? null : array_values(array_filter(array_map('trim', explode(',', strtoupper($dias)))));
+        }
         $horario = $v('horario', Formato::horario($actual['hora_inicio'] ?? null, $actual['hora_fin'] ?? null));
+        if (!array_key_exists('horario', $b) && (array_key_exists('p_hora_inicio', $b) || array_key_exists('p_hora_fin', $b))) {
+            $hi = $b['p_hora_inicio'] ?? null;
+            $hf = $b['p_hora_fin'] ?? null;
+            $horario = ($hi === null && $hf === null)
+                ? null
+                : ['desde' => substr((string) $hi, 0, 5), 'hasta' => substr((string) $hf, 0, 5)];
+        }
 
         if (mb_strlen($d['titulo']) < 3 || mb_strlen($d['titulo']) > 180) {
             $err['titulo'] = 'Entre 3 y 180 caracteres';
