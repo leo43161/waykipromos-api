@@ -61,7 +61,7 @@ waykipromos-api/
 │   ├── Services/                     # GoogleAuthService y JwtService (HS256)
 │   └── Support/                      # Acceso, Actividad, Codigo, Formato, LocalStore
 ├── storage/                          # Runtime local (cache, logs, security, data, locks)
-├── tests/                            # Suite PHPUnit (37 tests, 325 aserciones)
+├── tests/                            # Suite PHPUnit (52 tests, 666 aserciones)
 ├── .env.example
 ├── composer.json
 └── phpunit.xml
@@ -87,7 +87,7 @@ Ver el detalle completo de parámetros, DTOs y códigos de error en [doc/ENDPOIN
 | `GET` | `/v1/encuesta/opciones` | Listas maestras de la encuesta (edades, duraciones, motivos, compañías, medios, provincias, países) |
 | `GET` | `/v1/promociones` | Catálogo público vigente con filtros (`categoria_id`, `localidad_id`, `circuito_id`, `comercio_id`, `modalidad_id`, `q`, `pagina`, `limite`) |
 | `GET` | `/v1/promociones/:id` | Ficha detallada de una promoción pública |
-| `POST` | `/v1/auth/google` | Login del turista con Google ID Token (`id_token`) |
+| `POST` | `/v1/auth/google` | Login del turista con Google ID Token (`id_token`, opcional `tyc`/`p_tyc`); devuelve `p_id_generado` y `turista.tyc_aceptado_el` |
 | `POST` | `/v1/auth/login` | Login del personal (`usuario`, `password`) con límite de 5 intentos |
 | `GET` | `/scanner` *(alias `/validador`, `/mostrador`)* | WebApp de mostrador para lectura QR y canje |
 
@@ -95,7 +95,7 @@ Ver el detalle completo de parámetros, DTOs y códigos de error en [doc/ENDPOIN
 | Método | Endpoint | Descripción |
 | :---: | :--- | :--- |
 | `GET` | `/v1/turista/perfil` | Datos del turista, estado de encuesta y conteo de cupones |
-| `DELETE` | `/v1/turista/cuenta` | Anonimiza datos personales, anula cupones sin usar y restituye cupos |
+| `DELETE` | `/v1/turista/cuenta` | Elimina la cuenta del turista autenticado vía `sp_turistas_eliminar(p_turistas_id)` |
 | `GET` | `/v1/turista/encuesta` | Respuestas guardadas (`provincia` y `pais`, `null` en el que no aplica) |
 | `POST` | `/v1/turista/encuesta` | Guarda o actualiza la encuesta del turista |
 | `GET` | `/v1/turista/cupones` | Cuponera personal del turista |
@@ -112,7 +112,8 @@ Ver el detalle completo de parámetros, DTOs y códigos de error en [doc/ENDPOIN
 | **Usuarios (equipo)** | `GET/POST /v1/panel/usuarios`, `PUT /v1/panel/usuarios/:id`, `PATCH /v1/panel/usuarios/:id/estado`, `POST /v1/panel/usuarios/:id/password` |
 | **Ente y exportación** | `GET /v1/panel/visitantes`, `GET /v1/panel/visitantes/:id`, `GET /v1/panel/reportes`, `GET /v1/panel/actividad`, `GET /v1/panel/exportar/:recurso` (`canjes`, `promociones`, `actividad`, `visitantes`, `comercios`, `reportes`) |
 
-> **Nota de seguridad:** Las rutas históricas previas al contrato (`/admin/*`, `/comercio/*`, `/ofertas`, `/cupones`, `/mis-cupones`, `/canjes/validar`) fueron retiradas y responden `404`.
+> **Nota de compatibilidad SP (`OUT` / `IN`):** Los 7 endpoints `POST` que invocan procedimientos `*_crear` devuelven en `data` el campo aditivo **`p_id_generado`** (junto a `id` / `canje_id` / `turista.id`) y aceptan alias `p_*` en el JSON body sin romper el contrato v1.  
+> **Nota de seguridad:** Los controladores y rutas legacy previas al contrato (`/admin/*`, `/comercio/*`, `/ofertas`, `/cupones`, `/mis-cupones`, `/canjes/validar`) fueron eliminados y responden `404`.
 
 ---
 
@@ -148,5 +149,5 @@ En cPanel → **MultiPHP INI Editor**, confirmar `display_errors = Off`, y verif
 ```bash
 composer dump-autoload
 composer start        # http://127.0.0.1:3001
-./vendor/bin/phpunit  # 37 tests, 325 aserciones
+./vendor/bin/phpunit  # 52 tests, 666 aserciones
 ```

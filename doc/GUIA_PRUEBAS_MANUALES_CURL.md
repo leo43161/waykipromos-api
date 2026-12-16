@@ -82,7 +82,7 @@ curl -s "$BASE_URL/turista/cupones" \
 curl -s "$BASE_URL/turista/cupones/$CODIGO_CUPON" \
   -H "Authorization: Bearer $TOKEN_TURISTA" | jq
 
-# Baja / anonimización (restituye cupos de cupones sin usar)
+# Eliminación de cuenta del turista (invoca únicamente sp_turistas_eliminar)
 curl -s -X DELETE "$BASE_URL/turista/cuenta" \
   -H "Authorization: Bearer $TOKEN_TURISTA" | jq
 ```

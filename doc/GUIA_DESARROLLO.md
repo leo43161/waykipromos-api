@@ -55,14 +55,14 @@ Todas las rutas nuevas deben registrarse en `ContratoRoutes.php` **con `JwtAuthM
 $r->get('/panel/ejemplo', [EjemploController::class, 'listar'], $gestion);
 ```
 
-> **Importante:** No registrar rutas en los archivos legacy (`AdminRoutes.php`, `ComercioRoutes.php`, `TuristaRoutes.php`), que fueron deshabilitados de `ApiRoutes.php` por carecer de `RoleMiddleware`.
+> **Importante:** Todas las rutas deben pasar por `ContratoRoutes.php` con `RoleMiddleware` explícito; los archivos legacy (`AdminRoutes.php`, `ComercioRoutes.php`, `TuristaRoutes.php` y sus controladores) fueron eliminados definitivamente.
 
 ---
 
 ## 3. Reglas de Acceso a Datos (`huakipromo`)
 
 - En producción, `huakiuser` **solo tiene permiso `GRANT EXECUTE`**. Nunca escribir `SELECT`/`INSERT`/`UPDATE` directos como único camino: toda operación de producción debe resolverse vía `StoredProcedureCaller` o [SpCrudAdapter.php](../src/Database/SpCrudAdapter.php) usando los 127 SPs instalados.
-- `StoredProcedureCaller` verifica `SchemaInspector::hasProcedure()` antes de invocar `CALL` para evitar spam de errores en logs cuando un SP opcional no está instalado.
+- `StoredProcedureCaller` verifica `SchemaInspector::hasProcedure()` antes de invocar `CALL` y expone `callWithOuts()` / `callWithOut()` para leer uno o más parámetros `OUT` de forma segura.
 - `LocalStore` (`storage/`) sirve para datos auxiliares sin esquema en MySQL (`login_intentos`, `actividad`, metadata y locks) usando `flock()`.
 
 ---
@@ -72,10 +72,13 @@ $r->get('/panel/ejemplo', [EjemploController::class, 'listar'], $gestion);
 ```bash
 ./vendor/bin/phpunit --display-deprecations --display-warnings
 ```
-- Ejecuta las **37 pruebas (`325` aserciones)** incluyendo:
+- Ejecuta las **52 pruebas (`666` aserciones)** incluyendo:
   - [ContratoApiTest.php](../tests/Feature/ContratoApiTest.php)
   - [SinStoredProceduresContratoTest.php](../tests/Feature/SinStoredProceduresContratoTest.php) (flujo integral en SQLite)
   - [SpCrudAdapterTest.php](../tests/Unit/SpCrudAdapterTest.php) (operación exclusiva sobre los 127 SPs CRUD)
+  - [SpSignaturesContractTest.php](../tests/Unit/SpSignaturesContractTest.php) (contrato estático contra las 127 firmas reales de `huakipromo`)
+  - [OutParametersResponseTest.php](../tests/Unit/OutParametersResponseTest.php) (`callWithOuts`, `p_id_generado` y alias `p_*`)
+  - [TuristaControllerTest.php](../tests/Unit/TuristaControllerTest.php) (`DELETE /v1/turista/cuenta` vía `sp_turistas_eliminar`)
 - Para verificar los SPs instalados contra la BD configurada en `.env`:
   ```bash
   composer run test:procedures

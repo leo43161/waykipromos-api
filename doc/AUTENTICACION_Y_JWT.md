@@ -13,7 +13,7 @@ En [GoogleAuthService.php](../src/Services/GoogleAuthService.php) y [AuthControl
 
 1. Valida el `id_token` (o alias `credential`) contra `https://oauth2.googleapis.com/tokeninfo`.
 2. Comprueba firma, vigencia, presencia de `sub` y que **`$claims['aud'] === GOOGLE_CLIENT_ID`**. Si el token fue emitido para otra aplicación o es inválido, rechaza con **`401 TOKEN_GOOGLE_INVALIDO`**.
-3. Busca o crea el turista vía `sp_turistas_obtener_por_google_sub`, `sp_turistas_crear` / `sp_turistas_actualizar`. Si la cuenta figura con `activo = 0`, rechaza con `403 TURISTA_SUSPENDIDO`.
+3. Busca o crea el turista vía `sp_turistas_obtener_por_google_sub`, `sp_turistas_crear` (10 `IN` incluyendo `p_tyc` detectado automáticamente + `OUT p_id_generado`) / `sp_turistas_actualizar`. Si la cuenta figura con `activo = 0` (y `borrado = 0`), rechaza con `403 TURISTA_SUSPENDIDO`. Acepta opcionalmente `tyc` / `p_tyc` en el body (default timestamp actual) y devuelve `p_id_generado` y `turista.tyc_aceptado_el`.
 4. Emite JWT con vigencia de **30 días** (`rol: "turista"`, `turistas_id`).
 
 ---

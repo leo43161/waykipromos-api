@@ -86,4 +86,5 @@ En producción (`APP_DEBUG=false`), los errores fatales de PHP o de inicializaci
 
 - **`Container` (`src/Core/Container/Container.php`):** autowiring por Reflection para controladores y servicios, con soporte de overrides para mocks en pruebas unitarias.
 - **`Router` (`src/Core/Router/Router.php`):** grupos prefijados (`/v1`, `/api/v1`), middlewares por ruta y extracción de parámetros dinámicos (`:id`, `:codigo`, `:recurso`).
-- **Seguridad de rutas:** las rutas legacy `TuristaRoutes`, `ComercioRoutes` y `AdminRoutes` no se registran en [ApiRoutes.php](../src/Routes/ApiRoutes.php).
+- **Seguridad de rutas:** los controladores y archivos de rutas legacy (`AdminRoutes`, `ComercioRoutes`, `TuristaRoutes`, `AdminController`, `ComercioPromocionesController`, `CuponesController`, `EncuestasController`, `OfertasController`) fueron eliminados por carecer de `RoleMiddleware` y mantener firmas SP obsoletas.
+- **Parámetros `OUT`:** [StoredProcedureCaller.php](../src/Database/StoredProcedureCaller.php) provee `callWithOuts()` (y `callWithOut()`) con drenaje seguro de múltiples rowsets antes de consultar `@p_id_generado` y cualquier `OUT` adicional.

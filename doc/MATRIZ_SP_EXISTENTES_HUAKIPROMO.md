@@ -31,7 +31,7 @@
 ### Módulo 2: Autenticación (2 endpoints)
 | Endpoint | SPs Instalados Usados | Estado |
 | :--- | :--- | :---: |
-| `POST /auth/google` | `sp_turistas_obtener_por_google_sub`, `sp_turistas_crear`, `sp_turistas_actualizar` | 🟢 Implementado (pendiente prueba con cuenta real) |
+| `POST /auth/google` | `sp_turistas_obtener_por_google_sub`, `sp_turistas_crear` (10 `IN` con `p_tyc` + 1 `OUT`), `sp_turistas_actualizar` | 🟢 Implementado (detecta `p_tyc` automáticamente) |
 | `POST /auth/login` | `sp_usuarios_obtener_por_nombreu`, `sp_usuario_roles_obtener_por_usuario`, `sp_comercios_obtener`, `sp_usuarios_actualizar` + `LocalStore` (intentos fallidos) | 🟢 Implementado y verificado |
 
 ### Módulo 3: App del Turista (7 endpoints)

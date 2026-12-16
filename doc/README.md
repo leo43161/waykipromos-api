@@ -27,4 +27,4 @@ Implementado en **PHP 8.4+ / 8.5 Puro**, bajo principios de **Clean Architecture
 * **Contrato de API:** 46 endpoints canónicos bajo `/v1` y `/api/v1` (rutas legacy sin rol retiradas).
 * **Middlewares:** `CorsMiddleware` (con `CORS_ALLOWED_ORIGINS`), `FileLoggerMiddleware` (registra códigos `4xx` reales), `ErrorHandlerMiddleware`, `RateLimiterMiddleware`, `JwtAuthMiddleware` y `RoleMiddleware`.
 * **Persistencia:** `huakipromo` (MariaDB 10.11, **127 SPs** instalados bajo `GRANT EXECUTE`) vía `SpCrudAdapter` + `LocalStore` (`storage/`).
-* **Testing:** PHPUnit 13.4 con **`37` pruebas y `325` aserciones en verde**, más smoke test en vivo `27/27 OK` en modo solo lectura contra `huakipromo`.
+* **Testing:** PHPUnit 13.4 con **`52` pruebas y `666` aserciones en verde** (incluyendo contrato automático contra las 127 cabeceras de `huakipromo`), más smoke test en vivo `27/27 OK` en modo solo lectura contra `huakipromo`.

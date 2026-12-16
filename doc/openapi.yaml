@@ -26,7 +26,7 @@ tags:
   - name: Autenticación
     description: Ingreso de turistas (Google OAuth) y personal del panel (usuario/contraseña)
   - name: Turista
-    description: Perfil, encuesta, cuponera y baja/anonimización (rol `turista`)
+    description: Perfil, encuesta, cuponera y eliminación de cuenta (rol `turista`)
   - name: Panel · Sesión y Resumen
     description: Sesión activa, cambio de contraseña propia y resumen inicial
   - name: Panel · Canjes

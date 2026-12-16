@@ -4,6 +4,25 @@ Registro de sesiones de trabajo. Lo más nuevo arriba. Formato: fecha, qué se h
 
 ---
 
+## 2026-12-16 — Alineación total con los 127 SPs en vivo (`sp_turistas_eliminar`, `p_tyc`, `OUT p_id_generado`, alias `p_*`) y limpieza legacy
+
+**Hecho**
+- **`DELETE /v1/turista/cuenta` (`b1d3d55`):** simplificado para invocar exclusivamente `CALL sp_turistas_eliminar(p_turistas_id)` con el `turistas_id` del JWT; retirado `SpCrudAdapter::anonimizarTurista()` y fallback SQL directo.
+- **Relevamiento en vivo de los 127 SPs de `huakipromo`:** detectado cambio reciente en `sp_turistas_crear` (`2026-12-16 13:11:37`, nuevo parámetro `IN p_tyc datetime`, ahora 10 `IN` + 1 `OUT`) y confirmado en vivo que `sp_turistas_obtener_por_google_sub`, `sp_usuarios_obtener_por_nombreu` y `sp_usuario_roles_obtener_por_usuario` conservan su parámetro `IN`.
+- **Soporte de `p_tyc` (`6a5a0ad`):** `AuthController::googleLogin()` detecta `p_tyc` vía `SchemaInspector`, acepta `tyc` / `p_tyc` / `tyc_aceptado_el` opcional (default timestamp actual) y expone `tyc_aceptado_el` en login y `GET /v1/turista/perfil`.
+- **Parámetros `OUT` y alias `p_*` (`0e10ff6`, `6a5a0ad`):**
+  - Nuevo `StoredProcedureCaller::callWithOuts()` (soporta múltiples `OUT`, drena rowsets antes de `SELECT @var` y `callWithOut()` delega en él).
+  - Los 7 endpoints `POST` de creación devuelven `"p_id_generado"` en `data` junto a `id`/`canje_id`/`turista.id` (incluyendo ahora `id` en cupón y encuesta) y aceptan alias `p_*` en el body de forma 100% aditiva.
+- **Limpieza de código muerto (`6a5a0ad`):** eliminados los 5 controladores legacy (`AdminController`, `ComercioPromocionesController`, `CuponesController`, `EncuestasController`, `OfertasController`) y las 3 rutas legacy no registradas (`AdminRoutes`, `ComercioRoutes`, `TuristaRoutes`).
+- **Testing y documentación:** suite PHPUnit ampliada a **`52/52` tests (`666` aserciones)** incluyendo `SpSignaturesContractTest` (validación automática contra las 127 firmas reales de `huakipromo`) y `OutParametersResponseTest`; actualizados `README.md`, `BITACORA.md`, `doc/openapi.yaml` y toda la carpeta `doc/`.
+
+**Pendientes (lado DBA / `huakipromo`)**
+- Agregar `IN p_cuit VARCHAR(11)` a `sp_comercios_actualizar` (la API ya lo detecta automáticamente).
+- Confirmar comportamiento interno de `sp_turistas_eliminar` frente a FKs (`1451`), cupones `EMITIDO` y re-registro con Google.
+- Opcional (rendimiento/atomicidad): agregar los 5 SPs recomendados (`sp_cupones_obtener_por_codigo`, `sp_cupones_listar_por_turista`, `sp_cupones_emitir`, `sp_canjes_confirmar`, `sp_canjes_listar_por_comercio`).
+
+---
+
 ## 2026-12-15 — Soporte de `cuit` en tabla `comercios` y `sp_comercios_crear`
 
 **Hecho**

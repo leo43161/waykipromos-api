@@ -37,7 +37,7 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 | Rol | Ámbito | Acceso |
 | :--- | :--- | :--- |
 | **Público** | Sin token | Maestros, catálogo público, opciones de encuesta, login y `/salud`. |
-| **`turista`** | App del turista | Perfil, baja/anonimización, encuesta y cuponera personal. |
+| **`turista`** | App del turista | Perfil, eliminación de cuenta, encuesta y cuponera personal. |
 | **`empleado`** | Mostrador | Sesión, cambio de clave propia, resumen propio, validar/canjear cupones, listar/exportar sus canjes. |
 | **`encargado`** | Comercio propio | Todo lo del empleado + promociones, imágenes/logo, edición de datos de contacto del comercio, equipo de empleados y actividad propia. |
 | **`admin_ente`** | Ente de Turismo | Control provincial completo: comercios, promociones, usuarios (`encargado`/`empleado`), visitantes, reportes, actividad y exportaciones CSV. |
@@ -64,7 +64,7 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 
 | Método | Endpoint | Controlador | Contrato de entrada / salida |
 | :---: | :--- | :--- | :--- |
-| `POST` | `/auth/google` | `AuthController@googleLogin` | Body: `{ id_token }` (acepta alias `credential`). Valida `aud === GOOGLE_CLIENT_ID` (`401 TOKEN_GOOGLE_INVALIDO`). Devuelve `{ token, turista }`. |
+| `POST` | `/auth/google` | `AuthController@googleLogin` | Body: `{ id_token, tyc? }` (acepta alias `credential`, `p_tyc`, `tyc_aceptado_el`). Valida `aud === GOOGLE_CLIENT_ID` (`401 TOKEN_GOOGLE_INVALIDO`). Invoca `sp_turistas_crear` (10 `IN` con `p_tyc` + `OUT p_id_generado`). Devuelve `{ token, p_id_generado, turista: { ..., tyc_aceptado_el } }`. |
 | `POST` | `/auth/login` | `LoginController@ingresar` | Body: `{ usuario, password }` (acepta alias `nombreu`/`email`). Rate-limit 5 fallos/15 min (`429 DEMASIADOS_INTENTOS`). Devuelve `{ token, expira_el, usuario }` con `usuario.comercio.motivo_estado`. |
 
 ---
@@ -73,12 +73,12 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 
 | Método | Endpoint | Controlador | Contrato |
 | :---: | :--- | :--- | :--- |
-| `GET` | `/turista/perfil` | `TuristaController@perfil` | `{ id, nombre, apellido, nombre_completo, email, foto_url, creado_el, encuesta_respondida, cupones: { para_usar, usados, vencidos } }`. |
+| `GET` | `/turista/perfil` | `TuristaController@perfil` | `{ id, nombre, apellido, nombre_completo, email, foto_url, creado_el, tyc_aceptado_el, encuesta_respondida, cupones: { para_usar, usados, vencidos } }`. |
 | `DELETE` | `/turista/cuenta` | `TuristaController@borrarCuenta` | Elimina la cuenta del turista autenticado invocando únicamente `sp_turistas_eliminar(p_turistas_id)`. |
-| `GET` | `/turista/encuesta` | `TuristaEncuestaController@ver` | Devuelve `null` si no respondió, o `{ respondida_el, rango_edad, duracion, motivo, compania, medio, provincia, pais }` (con `null` en `provincia` o `pais` según corresponda). |
-| `POST` | `/turista/encuesta` | `TuristaEncuestaController@guardar` | Body: `{ rango_edad_id, duracion_id, motivo_id, compania_id, medio_id, provincia_id? , pais_id? }` (exactamente uno entre `provincia_id` y `pais_id`). Devuelve el mismo objeto con `provincia` y `pais`. |
-| `GET` | `/turista/cupones` | `TuristaCuponesController@listar` | Listado de cupones del turista (`VENCIDO` calculado dinámicamente al leer). |
-| `POST` | `/turista/cupones` | `TuristaCuponesController@emitir` | Body: `{ promocion_id }`. Exige encuesta previa (`409 ENCUESTA_PENDIENTE`). Devuelve `201` si emite nuevo cupón o `200` si ya lo tenía (idempotente). |
+| `GET` | `/turista/encuesta` | `TuristaEncuestaController@ver` | Devuelve `null` si no respondió, o `{ id, respondida_el, rango_edad, duracion, motivo, compania, medio, provincia, pais }` (con `null` en `provincia` o `pais` según corresponda). |
+| `POST` | `/turista/encuesta` | `TuristaEncuestaController@guardar` | Body: `{ rango_edad_id, duracion_id, motivo_id, compania_id, medio_id, provincia_id?, pais_id? }` (también acepta alias `p_*` del SP; exactamente uno entre `provincia_id` y `pais_id`). Devuelve el mismo objeto con `id` y `p_id_generado`. |
+| `GET` | `/turista/cupones` | `TuristaCuponesController@listar` | Listado de cupones del turista con `id` y `codigo` (`VENCIDO` calculado dinámicamente al leer). |
+| `POST` | `/turista/cupones` | `TuristaCuponesController@emitir` | Body: `{ promocion_id }` (alias `p_promocion_id`). Exige encuesta previa (`409 ENCUESTA_PENDIENTE`). Devuelve `201` si emite nuevo cupón o `200` si ya lo tenía (idempotente), incluyendo `id` y `p_id_generado`. |
 | `GET` | `/turista/cupones/:codigo` | `TuristaCuponesController@ver` | Detalle de un cupón del turista autenticado. |
 
 ---
@@ -163,9 +163,19 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 
 ---
 
-## 12. Pruebas Automatizadas
+## 12. Parámetros `OUT` y Alias `p_*` en Endpoints de Creación
+
+- Los **7 endpoints `POST`** que invocan SPs `*_crear` (`/auth/google`, `/panel/comercios`, `/panel/promociones`, `/panel/usuarios`, `/panel/canjes`, `/turista/cupones`, `/turista/encuesta`) incluyen en `data` el campo aditivo **`p_id_generado`** (valor del parámetro `OUT` del SP) junto a los identificadores del contrato (`id`, `canje_id`, `turista.id`).
+- Todos esos endpoints aceptan de forma aditiva los nombres de parámetros del SP con prefijo `p_*` (ej. `p_titulo`, `p_stock_total`, `p_cuit`, `p_tyc`, `p_promocion_id`, `p_observaciones`) además de los nombres canónicos del contrato v1. Los IDs de sesión (`turistas_id`, `usuario_id`, `creado_por`, `comercio_id`) se resuelven siempre desde el JWT.
+
+---
+
+## 13. Pruebas Automatizadas
 
 - [ContratoApiTest.php](../tests/Feature/ContratoApiTest.php)
 - [SinStoredProceduresContratoTest.php](../tests/Feature/SinStoredProceduresContratoTest.php)
 - [SpCrudAdapterTest.php](../tests/Unit/SpCrudAdapterTest.php)
-- Ejecución: `./vendor/bin/phpunit` (`37` tests, `325` aserciones).
+- [SpSignaturesContractTest.php](../tests/Unit/SpSignaturesContractTest.php) (valida estáticamente todas las llamadas contra los 127 SPs reales de `huakipromo`)
+- [OutParametersResponseTest.php](../tests/Unit/OutParametersResponseTest.php) (`callWithOuts`, `p_id_generado` y alias `p_*`)
+- [TuristaControllerTest.php](../tests/Unit/TuristaControllerTest.php) (`DELETE /v1/turista/cuenta` vía `sp_turistas_eliminar`)
+- Ejecución: `./vendor/bin/phpunit` (`52` tests, `666` aserciones).
