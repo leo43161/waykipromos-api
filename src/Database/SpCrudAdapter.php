@@ -909,6 +909,7 @@ final class SpCrudAdapter
         $paId = empty($encuesta['pais_procedencia_id']) ? null : (int) $encuesta['pais_procedencia_id'];
 
         return [
+            'encuesta_id'   => (int) ($encuesta['encuesta_id'] ?? 0),
             'respondida_en' => $encuesta['respondida_en'] ?? null,
             'rango_edad_id' => $reId,
             'rango_edad'    => $edades[$reId]['etiqueta'] ?? '',
@@ -930,7 +931,7 @@ final class SpCrudAdapter
     /**
      * @param array<string, int> $ids
      */
-    public function guardarEncuesta(int $turistaId, array $ids, ?int $provinciaId, ?int $paisId): void
+    public function guardarEncuesta(int $turistaId, array $ids, ?int $provinciaId, ?int $paisId): int
     {
         $existenteId = null;
         foreach ($this->safeCall('sp_encuestas_turisticas_obtener', [0]) as $e) {
@@ -954,10 +955,10 @@ final class SpCrudAdapter
                 0,
                 $turistaId,
             ]);
-            return;
+            return $existenteId;
         }
 
-        $this->sp->callWithOut('sp_encuestas_turisticas_crear', [
+        return (int) $this->sp->callWithOut('sp_encuestas_turisticas_crear', [
             $ids['rango_edad_id'],
             null,
             $paisId,
@@ -971,7 +972,7 @@ final class SpCrudAdapter
     }
 
     /**
-     * @return array{resultado: string, codigo: ?string}
+     * @return array{resultado: string, codigo: ?string, cupon_id?: int}
      */
     public function emitirCupon(int $turistaId, int $promocionId): array
     {
@@ -988,7 +989,11 @@ final class SpCrudAdapter
 
             foreach ($this->safeCall('sp_cupones_obtener', [0]) as $cu) {
                 if ((int) ($cu['borrado'] ?? 0) === 0 && (int) $cu['turistas_id'] === $turistaId && (int) $cu['promocion_id'] === $promocionId) {
-                    return ['resultado' => 'YA_LO_TENIA', 'codigo' => (string) $cu['codigo']];
+                    return [
+                        'resultado' => 'YA_LO_TENIA',
+                        'codigo'    => (string) $cu['codigo'],
+                        'cupon_id'  => (int) ($cu['cupon_id'] ?? 0),
+                    ];
                 }
             }
 
@@ -1002,10 +1007,11 @@ final class SpCrudAdapter
 
             $venceEn = $promo['fecha_fin'] . ' 23:59:59';
             $codigoEmitido = null;
+            $cuponId = 0;
             for ($intento = 1; $intento <= 3; $intento++) {
                 $codigo = Codigo::nuevo();
                 try {
-                    $this->sp->callWithOut('sp_cupones_crear', [
+                    $cuponId = (int) $this->sp->callWithOut('sp_cupones_crear', [
                         $codigo,
                         hash('sha256', $codigo),
                         $promocionId,
@@ -1049,7 +1055,7 @@ final class SpCrudAdapter
                 ]);
             }
 
-            return ['resultado' => 'EMITIDO', 'codigo' => $codigoEmitido];
+            return ['resultado' => 'EMITIDO', 'codigo' => $codigoEmitido, 'cupon_id' => $cuponId];
         });
     }
 

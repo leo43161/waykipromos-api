@@ -1644,6 +1644,7 @@ components:
     EncuestaRespuesta:
       type: object
       properties:
+        id: { type: integer }
         respondida_el: { type: string, format: date-time, nullable: true }
         rango_edad: { $ref: '#/components/schemas/IdNombre' }
         duracion: { $ref: '#/components/schemas/IdNombre' }
@@ -1678,6 +1679,7 @@ components:
     CuponTurista:
       type: object
       properties:
+        id: { type: integer }
         codigo: { type: string, example: W9BDSXB }
         estado: { type: string, enum: [EMITIDO, CANJEADO, VENCIDO, ANULADO] }
         emitido_el: { type: string, format: date-time, nullable: true }

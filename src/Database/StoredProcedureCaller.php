@@ -72,12 +72,37 @@ class StoredProcedureCaller
         try {
             $stmt = $pdo->prepare($callQuery);
             $stmt->execute($inParams);
+
+            $rowsetId = null;
+            try {
+                if ($stmt->columnCount() > 0) {
+                    $firstRow = $stmt->fetch(PDO::FETCH_ASSOC);
+                    if (is_array($firstRow)) {
+                        $rowsetId = $firstRow['p_id_generado']
+                            ?? $firstRow['id_generado']
+                            ?? $firstRow['id']
+                            ?? null;
+                    }
+                }
+                while ($stmt->nextRowset()) {
+                    // Drenar result sets adicionales del SP antes de consultar la variable OUT
+                }
+            } catch (PDOException) {
+                // Algunos drivers/SPs sin result set lanzan HY000 en nextRowset()
+            }
             $stmt->closeCursor();
 
             $selectStmt = $pdo->query("SELECT {$outVar} AS id");
-            $result = $selectStmt->fetch(PDO::FETCH_ASSOC);
+            $result = $selectStmt ? $selectStmt->fetch(PDO::FETCH_ASSOC) : false;
+            if ($selectStmt) {
+                $selectStmt->closeCursor();
+            }
 
-            return $result['id'] ?? null;
+            if (is_array($result) && array_key_exists('id', $result) && $result['id'] !== null) {
+                return $result['id'];
+            }
+
+            return $rowsetId;
         } catch (PDOException $e) {
             $this->handleSqlException($e);
         }

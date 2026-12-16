@@ -119,6 +119,7 @@ final class TuristaEncuestaController
         $turistaId = (int) ($request->getAttribute('user')['turistas_id'] ?? 0);
 
         $guardado = false;
+        $encuestaId = 0;
         try {
             $this->sp->call('sp_encuestas_turisticas_guardar', [
                 $turistaId,
@@ -136,20 +137,24 @@ final class TuristaEncuestaController
         if (!$guardado) {
             $crud = new SpCrudAdapter($this->sp);
             if ($crud->disponible()) {
-                $crud->guardarEncuesta($turistaId, $ids, $provincia ?: null, $pais ?: null);
+                $encuestaId = $crud->guardarEncuesta($turistaId, $ids, $provincia ?: null, $pais ?: null);
             } else {
-                $this->guardarPdo($turistaId, $ids, $provincia ?: null, $pais ?: null);
+                $encuestaId = $this->guardarPdo($turistaId, $ids, $provincia ?: null, $pais ?: null);
             }
         }
 
         $fila = $this->buscarEncuestaTurista($turistaId);
+        if ($fila !== null && (int) ($fila['encuesta_id'] ?? 0) <= 0 && $encuestaId > 0) {
+            $fila['encuesta_id'] = $encuestaId;
+        }
 
-        return Response::ok($fila !== null ? self::respuestas($fila) : []);
+        return Response::ok($fila !== null ? self::respuestas($fila) : ($encuestaId > 0 ? ['id' => $encuestaId] : []));
     }
 
     public static function respuestas(array $fila): array
     {
         return [
+            'id'            => (int) ($fila['encuesta_id'] ?? $fila['id'] ?? 0),
             'respondida_el' => Formato::fecha($fila['respondida_en'] ?? null),
             'rango_edad'    => [
                 'id'     => (int) ($fila['rango_edad_id'] ?? 0),
@@ -242,7 +247,7 @@ final class TuristaEncuestaController
             $pdo = Database::getConnection();
             $eNotDel = SchemaInspector::notDeleted('encuestas_turisticas', 'e', $pdo);
             $stmt = $pdo->prepare("
-                SELECT e.respondida_en,
+                SELECT e.encuesta_id, e.respondida_en,
                        re.rango_edad_id, re.etiqueta AS rango_edad,
                        d.duracion_id, d.etiqueta AS duracion,
                        m.motivo_id, m.nombre AS motivo,
@@ -272,7 +277,7 @@ final class TuristaEncuestaController
     /**
      * @param array<string, int> $ids
      */
-    private function guardarPdo(int $turistaId, array $ids, ?int $provinciaId, ?int $paisId): void
+    private function guardarPdo(int $turistaId, array $ids, ?int $provinciaId, ?int $paisId): int
     {
         $pdo = Database::getConnection();
         $ahora = date('Y-m-d H:i:s');
@@ -303,7 +308,7 @@ final class TuristaEncuestaController
                 $ahora,
                 (int) $existenteId,
             ]);
-            return;
+            return (int) $existenteId;
         }
 
         $cols = [
@@ -324,5 +329,7 @@ final class TuristaEncuestaController
         $placeholders = implode(', ', array_fill(0, count($cols), '?'));
         $stmt = $pdo->prepare('INSERT INTO encuestas_turisticas (' . implode(', ', $cols) . ") VALUES ({$placeholders})");
         $stmt->execute($vals);
+
+        return (int) $pdo->lastInsertId();
     }
 }

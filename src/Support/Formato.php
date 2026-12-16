@@ -101,6 +101,7 @@ final class Formato
     public static function cupon(array $r): array
     {
         return [
+            'id' => (int) ($r['cupon_id'] ?? $r['id'] ?? 0),
             'codigo' => $r['codigo'],
             'estado' => $r['estado_cupon'],
             'emitido_el' => self::fecha($r['emitido_en']),

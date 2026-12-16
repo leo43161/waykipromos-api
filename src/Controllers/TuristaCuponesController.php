@@ -91,6 +91,10 @@ final class TuristaCuponesController
             throw new NotFoundException('No se pudo recuperar el cupón emitido.', 'CUPON_INEXISTENTE');
         }
 
+        if ((int) ($cupon['cupon_id'] ?? 0) <= 0 && (int) ($r['cupon_id'] ?? 0) > 0) {
+            $cupon['cupon_id'] = (int) $r['cupon_id'];
+        }
+
         return Response::ok(Formato::cupon($cupon), null, ($r['resultado'] ?? '') === 'EMITIDO' ? 201 : 200);
     }
 
@@ -214,6 +218,7 @@ final class TuristaCuponesController
             $stmtIns = $pdo->prepare($insertSql);
 
             $codigoEmitido = null;
+            $cuponId = 0;
             for ($intento = 1; $intento <= 3; $intento++) {
                 $codigo = Codigo::nuevo();
                 $vals = [$codigo, hash('sha256', $codigo), $promocionId, $turistaId, $ahora, $venceEn, 'EMITIDO', 1];
@@ -222,6 +227,7 @@ final class TuristaCuponesController
                 }
                 try {
                     $stmtIns->execute($vals);
+                    $cuponId = (int) $pdo->lastInsertId();
                     $codigoEmitido = $codigo;
                     break;
                 } catch (PDOException $e) {
@@ -236,7 +242,7 @@ final class TuristaCuponesController
             $stmtStock->execute([$promocionId]);
 
             $pdo->commit();
-            return ['resultado' => 'EMITIDO', 'codigo' => $codigoEmitido];
+            return ['resultado' => 'EMITIDO', 'codigo' => $codigoEmitido, 'cupon_id' => $cuponId];
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
