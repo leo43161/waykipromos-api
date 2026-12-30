@@ -107,7 +107,7 @@ Ver el detalle completo de parámetros, DTOs y códigos de error en [doc/ENDPOIN
 | :--- | :--- |
 | **Sesión y resumen** | `GET /v1/panel/sesion` (incluye `comercio.motivo_estado`), `PUT /v1/panel/password` (`actual`, `nueva`), `GET /v1/panel/resumen` |
 | **Canjes en mostrador** | `POST /v1/panel/canjes/validar` (incluye `promocion.imagen_url`), `POST /v1/panel/canjes` (`codigo`, `observaciones`), `GET /v1/panel/canjes` |
-| **Promociones e imagen** | `GET/POST /v1/panel/promociones`, `GET/PUT /v1/panel/promociones/:id`, `PATCH /v1/panel/promociones/:id/estado`, `POST/DELETE /v1/panel/promociones/:id/imagen` |
+| **Promociones e imagen** | `GET/POST /v1/panel/promociones`, `GET/PUT /v1/panel/promociones/:id`, `PATCH /v1/panel/promociones/:id/estado` (`BORRADOR` → `PENDIENTE` → `PUBLICADA` exclusivo Ente), `POST/DELETE /v1/panel/promociones/:id/imagen` |
 | **Comercios y logo** | `GET/POST /v1/panel/comercios`, `GET/PUT /v1/panel/comercios/:id`, `PATCH /v1/panel/comercios/:id/estado`, `POST/DELETE /v1/panel/comercios/:id/logo` |
 | **Usuarios (equipo)** | `GET/POST /v1/panel/usuarios`, `PUT /v1/panel/usuarios/:id`, `PATCH /v1/panel/usuarios/:id/estado`, `POST /v1/panel/usuarios/:id/password` |
 | **Ente y exportación** | `GET /v1/panel/visitantes`, `GET /v1/panel/visitantes/:id`, `GET /v1/panel/reportes`, `GET /v1/panel/actividad`, `GET /v1/panel/exportar/:recurso` (`canjes`, `promociones`, `actividad`, `visitantes`, `comercios`, `reportes`) |
@@ -149,5 +149,5 @@ En cPanel → **MultiPHP INI Editor**, confirmar `display_errors = Off`, y verif
 ```bash
 composer dump-autoload
 composer start        # http://127.0.0.1:3001
-./vendor/bin/phpunit  # 52 tests, 666 aserciones
+./vendor/bin/phpunit  # suite completa en verde
 ```

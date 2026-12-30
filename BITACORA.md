@@ -4,6 +4,18 @@ Registro de sesiones de trabajo. Lo más nuevo arriba. Formato: fecha, qué se h
 
 ---
 
+## 2026-12-30 — Moderación de promociones (`BORRADOR` → `PENDIENTE` → `PUBLICADA` exclusivo Ente)
+
+**Hecho**
+- **Flujo de aprobación en [PromocionesPanelController.php](src/Controllers/PromocionesPanelController.php) y [SpCrudAdapter.php](src/Database/SpCrudAdapter.php):**
+  - Habilitado el estado `PENDIENTE` en la máquina de estados (`BORRADOR` → `PENDIENTE` / `PUBLICADA` / `BAJA`; `PENDIENTE` → `PUBLICADA` / `BORRADOR` / `BAJA`; `PAUSADA` → `PENDIENTE` / `PUBLICADA` / `FINALIZADA` / `BAJA`), aprovechando el valor `'PENDIENTE'` ya existente en el `ENUM` de `huakipromo.promociones.estado`.
+  - **Publicación exclusiva del Ente (`admin_ente` / `superadmin`):** si un `encargado` intenta crear una promoción en `PUBLICADA` (`POST /v1/panel/promociones`) o pasarla a `PUBLICADA` (`PATCH /v1/panel/promociones/:id/estado` desde `BORRADOR`, `PENDIENTE` o `PAUSADA`), responde `403 ROL_NO_AUTORIZADO`.
+  - **Re-aprobación al editar:** si un `encargado` edita una promoción `PUBLICADA` (`PUT /v1/panel/promociones/:id`), pasa automáticamente a `PENDIENTE` (sale del catálogo público hasta nueva aprobación del Ente).
+  - **Priorización en listados:** `PENDIENTE` se ordena primero en `GET /v1/panel/promociones`.
+- **Testing y documentación coordinada:** actualizados `tests/Feature/SinStoredProceduresContratoTest.php`, `doc/openapi.yaml`, `doc/ENDPOINTS_Y_TRAZABILIDAD.md`, `doc/CHECKLIST_PRUEBAS_FRONTEND.md`, `doc/GUIA_PRUEBAS_MANUALES_CURL.md`, `database/propuesta_contrato_api.sql`, `README.md` y `BITACORA.md`.
+
+---
+
 ## 2026-12-16 — Alineación total con los 127 SPs en vivo (`sp_turistas_eliminar`, `p_tyc`, `OUT p_id_generado`, alias `p_*`) y limpieza legacy
 
 **Hecho**

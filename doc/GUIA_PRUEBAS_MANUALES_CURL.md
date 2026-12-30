@@ -143,6 +143,7 @@ curl -s "$BASE_URL/panel/resumen" \
 curl -s "$BASE_URL/panel/promociones" \
   -H "Authorization: Bearer $TOKEN_COMERCIO" | jq
 
+# Alta de promoción como encargado (BORRADOR por defecto; intentar PUBLICADA devuelve 403 ROL_NO_AUTORIZADO)
 curl -s -X POST "$BASE_URL/panel/promociones" \
   -H "Authorization: Bearer $TOKEN_COMERCIO" \
   -H "Content-Type: application/json" \
@@ -153,9 +154,16 @@ curl -s -X POST "$BASE_URL/panel/promociones" \
     "fecha_desde": "2026-12-01",
     "fecha_hasta": "2026-12-31",
     "cupos_totales": 100,
-    "estado": "PUBLICADA"
+    "estado": "BORRADOR"
   }' | jq
 
+# Cerrar borrador y enviar a aprobación del Ente (BORRADOR -> PENDIENTE)
+curl -s -X PATCH "$BASE_URL/panel/promociones/1/estado" \
+  -H "Authorization: Bearer $TOKEN_COMERCIO" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "PENDIENTE"}' | jq
+
+# Pausar una promoción ya publicada (para republicar, el encargado la vuelve a enviar a PENDIENTE)
 curl -s -X PATCH "$BASE_URL/panel/promociones/1/estado" \
   -H "Authorization: Bearer $TOKEN_COMERCIO" \
   -H "Content-Type: application/json" \
@@ -174,6 +182,21 @@ RESP_ADMIN=$(curl -s -X POST "$BASE_URL/auth/login" \
 TOKEN_ADMIN=$(echo "$RESP_ADMIN" | jq -r '.data.token // empty')
 
 curl -s "$BASE_URL/panel/comercios" -H "Authorization: Bearer $TOKEN_ADMIN" | jq
+
+# Bandeja de promociones pendientes de aprobación y publicación (exclusivo Ente)
+curl -s "$BASE_URL/panel/promociones?estado=PENDIENTE" \
+  -H "Authorization: Bearer $TOKEN_ADMIN" | jq
+
+curl -s -X PATCH "$BASE_URL/panel/promociones/1/estado" \
+  -H "Authorization: Bearer $TOKEN_ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "PUBLICADA"}' | jq
+
+# (Opcional) Devolver una promoción pendiente a BORRADOR con observaciones
+curl -s -X PATCH "$BASE_URL/panel/promociones/1/estado" \
+  -H "Authorization: Bearer $TOKEN_ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "BORRADOR", "motivo": "Completar condiciones de uso"}' | jq
 
 # Alta de comercio (cuit obligatorio: 11 dígitos, guiones opcionales)
 curl -s -X POST "$BASE_URL/panel/comercios" \

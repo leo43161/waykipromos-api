@@ -12,6 +12,7 @@ use App\Database\SchemaInspector;
 use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
 use App\Domain\Exceptions\ConflictException;
+use App\Domain\Exceptions\ForbiddenException;
 use App\Domain\Exceptions\HttpException;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
@@ -24,9 +25,10 @@ final class PromocionesPanelController
     private const DIAS = ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB', 'DOM'];
 
     private const PASOS = [
-        'BORRADOR'   => ['PUBLICADA', 'BAJA'],
+        'BORRADOR'   => ['PENDIENTE', 'PUBLICADA', 'BAJA'],
+        'PENDIENTE'  => ['PUBLICADA', 'BORRADOR', 'BAJA'],
         'PUBLICADA'  => ['PAUSADA', 'FINALIZADA', 'BAJA'],
-        'PAUSADA'    => ['PUBLICADA', 'FINALIZADA', 'BAJA'],
+        'PAUSADA'    => ['PENDIENTE', 'PUBLICADA', 'FINALIZADA', 'BAJA'],
         'FINALIZADA' => ['BAJA'],
         'BAJA'       => [],
     ];
@@ -85,6 +87,20 @@ final class PromocionesPanelController
         $comercio = ComerciosController::obtenerUnoPdo($comercioId, $this->sp);
         if ($comercio === null) {
             throw new ValidationException('Ese comercio no existe.', ['comercio_id' => 'Inválido']);
+        }
+
+        $estadoSolicitado = strtoupper(trim((string) ($b['estado'] ?? 'BORRADOR')));
+        if ($estadoSolicitado === '') {
+            $estadoSolicitado = 'BORRADOR';
+        }
+        if (!in_array($estadoSolicitado, ['BORRADOR', 'PENDIENTE', 'PUBLICADA'], true)) {
+            throw new ValidationException('Estado inicial inválido.', ['estado' => 'Usá BORRADOR, PENDIENTE o PUBLICADA']);
+        }
+        if ($estadoSolicitado === 'PUBLICADA' && !Acceso::esEnte($user)) {
+            throw new ForbiddenException(
+                'Solo el Ente de Turismo puede publicar promociones. Guardala en BORRADOR y enviala a PENDIENTE para su aprobación.',
+                'ROL_NO_AUTORIZADO'
+            );
         }
 
         $d = $this->datos($b, null, $user);
@@ -159,8 +175,8 @@ final class PromocionesPanelController
             }
         }
 
-        if (strtoupper((string) ($b['estado'] ?? 'BORRADOR')) === 'PUBLICADA') {
-            $this->pasarA($request, $this->buscar($request, $id), 'PUBLICADA');
+        if ($estadoSolicitado === 'PENDIENTE' || $estadoSolicitado === 'PUBLICADA') {
+            $this->pasarA($request, $this->buscar($request, $id), $estadoSolicitado);
         }
 
         Actividad::registrar(
@@ -201,6 +217,9 @@ final class PromocionesPanelController
             : (($actual['circuito_id'] ?? null) !== null ? (int) $actual['circuito_id'] : null);
         $orden = $d['orden'] ?? (int) ($actual['orden'] ?? 100);
         $stockDisponible = $d['cupos_totales'] - $emitidos;
+        $nuevoEstado = ($actual['estado'] === 'PUBLICADA' && !Acceso::esEnte($user))
+            ? 'PENDIENTE'
+            : (string) $actual['estado'];
 
         try {
             $this->sp->call('sp_promociones_actualizar', [
@@ -218,7 +237,7 @@ final class PromocionesPanelController
                 $d['condiciones'],
                 $d['cupos_totales'],
                 $stockDisponible,
-                $actual['estado'],
+                $nuevoEstado,
                 (int) $actual['creado_por'],
                 $circuitoId,
                 $categoriaId,
@@ -236,12 +255,12 @@ final class PromocionesPanelController
             $sets = [
                 'titulo = ?', 'descripcion = ?', 'modalidad_id = ?', 'modalidad_personalizada = ?',
                 'fecha_inicio = ?', 'fecha_fin = ?', 'dias_validos = ?', 'hora_inicio = ?', 'hora_fin = ?',
-                'condiciones = ?', 'stock_total = ?', 'stock_disponible = ?', 'categoria_id = ?',
+                'condiciones = ?', 'stock_total = ?', 'stock_disponible = ?', 'categoria_id = ?', 'estado = ?',
             ];
             $vals = [
                 $d['titulo'], $d['descripcion'], $d['modalidad_id'], $d['modalidad_personalizada'],
                 $d['fecha_desde'], $d['fecha_hasta'], $d['dias_validos'], $d['hora_desde'], $d['hora_hasta'],
-                $d['condiciones'], $d['cupos_totales'], $stockDisponible, $categoriaId,
+                $d['condiciones'], $d['cupos_totales'], $stockDisponible, $categoriaId, $nuevoEstado,
             ];
             if (SchemaInspector::hasColumn('promociones', 'orden', $pdo)) {
                 $sets[] = 'orden = ?';
@@ -257,7 +276,12 @@ final class PromocionesPanelController
         Actividad::registrar(
             $request,
             'PROMOCION_EDITADA',
-            sprintf('%s editó "%s"', $user['nombre'] ?? 'Usuario', $d['titulo']),
+            sprintf(
+                '%s editó "%s"%s',
+                $user['nombre'] ?? 'Usuario',
+                $d['titulo'],
+                $nuevoEstado !== $actual['estado'] ? ' (pasó a PENDIENTE para nueva aprobación)' : ''
+            ),
             (int) $actual['comercio_id'],
             'promocion',
             $promoId
@@ -339,7 +363,7 @@ final class PromocionesPanelController
         }
 
         $select = PromocionQuery::selectColumns($pdo);
-        $orderEstado = "CASE p.estado WHEN 'PUBLICADA' THEN 1 WHEN 'BORRADOR' THEN 2 WHEN 'PAUSADA' THEN 3 WHEN 'FINALIZADA' THEN 4 WHEN 'BAJA' THEN 5 ELSE 6 END";
+        $orderEstado = "CASE p.estado WHEN 'PENDIENTE' THEN 1 WHEN 'PUBLICADA' THEN 2 WHEN 'BORRADOR' THEN 3 WHEN 'PAUSADA' THEN 4 WHEN 'FINALIZADA' THEN 5 WHEN 'BAJA' THEN 6 ELSE 7 END";
         $orderOrden = SchemaInspector::hasColumn('promociones', 'orden', $pdo) ? 'p.orden ASC,' : '';
 
         $sql = "
@@ -392,12 +416,20 @@ final class PromocionesPanelController
 
     private function pasarA(Request $request, array $actual, string $estado, string $motivo = ''): void
     {
+        $user = $request->getAttribute('user') ?? [];
         $permitidos = self::PASOS[$actual['estado']] ?? [];
         if (!in_array($estado, $permitidos, true)) {
             throw new ConflictException(
                 sprintf('Una promoción %s no puede pasar a %s.', $actual['estado'], $estado ?: '(vacío)'),
                 'TRANSICION_INVALIDA',
                 ['permitidos' => $permitidos]
+            );
+        }
+
+        if ($estado === 'PUBLICADA' && !Acceso::esEnte($user)) {
+            throw new ForbiddenException(
+                'Solo el Ente de Turismo puede publicar promociones. Enviala a PENDIENTE para su aprobación.',
+                'ROL_NO_AUTORIZADO'
             );
         }
 
@@ -428,8 +460,6 @@ final class PromocionesPanelController
                 ]);
             }
         }
-        $user = $request->getAttribute('user') ?? [];
-
         Actividad::registrar(
             $request,
             'PROMOCION_ESTADO',

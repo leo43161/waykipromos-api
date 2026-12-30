@@ -698,7 +698,7 @@ paths:
           schema: { type: integer }
         - name: estado
           in: query
-          schema: { type: string, enum: [BORRADOR, PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
+          schema: { type: string, enum: [BORRADOR, PENDIENTE, PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
         - name: categoria_id
           in: query
           schema: { type: integer }
@@ -791,6 +791,11 @@ paths:
     patch:
       tags: [Panel · Promociones]
       summary: Cambiar estado de una promoción
+      description: |
+        Flujo de moderación: el `encargado` crea en `BORRADOR`, sube imagen y cierra el borrador pasándolo a `PENDIENTE`.
+        Solo el Ente (`admin_ente` / `superadmin`) puede pasar una promoción a `PUBLICADA` (desde `BORRADOR`, `PENDIENTE` o `PAUSADA`);
+        si un `encargado` intenta pasar a `PUBLICADA` devuelve `403 ROL_NO_AUTORIZADO`.
+        Desde `PENDIENTE` se puede devolver a `BORRADOR` (con `motivo` opcional).
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/IdPath'
@@ -802,7 +807,7 @@ paths:
               type: object
               required: [estado]
               properties:
-                estado: { type: string, enum: [PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
+                estado: { type: string, enum: [BORRADOR, PENDIENTE, PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
                 motivo: { type: string }
       responses:
         '200':
@@ -814,6 +819,11 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
                   data: { $ref: '#/components/schemas/PromocionPanel' }
+        '403':
+          description: Un encargado intentó publicar directamente (`ROL_NO_AUTORIZADO`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '409':
           description: Transición inválida (`TRANSICION_INVALIDA`) o requisitos incumplidos (`NO_SE_PUEDE_PUBLICAR`)
           content:
@@ -1587,7 +1597,7 @@ components:
         - $ref: '#/components/schemas/Promocion'
         - type: object
           properties:
-            estado: { type: string, enum: [BORRADOR, PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
+            estado: { type: string, enum: [BORRADOR, PENDIENTE, PUBLICADA, PAUSADA, FINALIZADA, BAJA] }
             publica: { type: boolean }
             descripcion: { type: string, nullable: true }
             condiciones: { type: string, nullable: true }
@@ -1620,7 +1630,7 @@ components:
         cupos_totales: { type: integer, minimum: 1, maximum: 100000 }
         categoria_id: { type: integer, nullable: true }
         destacada: { type: boolean, description: 'Solo Ente (`admin_ente`/`superadmin`)' }
-        estado: { type: string, enum: [BORRADOR, PUBLICADA] }
+        estado: { type: string, enum: [BORRADOR, PENDIENTE, PUBLICADA], description: 'El encargado solo puede crear en BORRADOR o PENDIENTE; PUBLICADA es exclusivo del Ente (403 ROL_NO_AUTORIZADO).' }
 
     EncuestaOpciones:
       type: object

@@ -790,7 +790,7 @@ final class SpCrudAdapter
             $filtradas[] = $v;
         }
 
-        $pesoEstado = ['PUBLICADA' => 1, 'BORRADOR' => 2, 'PAUSADA' => 3, 'FINALIZADA' => 4, 'BAJA' => 5];
+        $pesoEstado = ['PENDIENTE' => 1, 'PUBLICADA' => 2, 'BORRADOR' => 3, 'PAUSADA' => 4, 'FINALIZADA' => 5, 'BAJA' => 6];
         usort($filtradas, static fn (array $a, array $b): int =>
             ($pesoEstado[$a['estado']] ?? 9) <=> ($pesoEstado[$b['estado']] ?? 9)
             ?: ((int) $a['orden']) <=> ((int) $b['orden'])

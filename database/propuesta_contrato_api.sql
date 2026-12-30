@@ -401,7 +401,7 @@ BEGIN
     AND (IFNULL(p_estado, '') = '' AND (v.estado <> 'BAJA' OR IFNULL(p_promocion_id, 0) > 0) OR v.estado = p_estado)
     AND (IFNULL(p_categoria_id, 0) = 0 OR v.categoria_id = p_categoria_id)
     AND (IFNULL(p_texto, '') = '' OR CONCAT_WS(' ', v.titulo, v.comercio_nombre, v.localidad_nombre) LIKE CONCAT('%', p_texto, '%'))
-  ORDER BY FIELD(v.estado, 'PUBLICADA', 'BORRADOR', 'PAUSADA', 'FINALIZADA', 'BAJA'), v.orden, v.fecha_fin DESC
+  ORDER BY FIELD(v.estado, 'PENDIENTE', 'PUBLICADA', 'BORRADOR', 'PAUSADA', 'FINALIZADA', 'BAJA'), v.orden, v.fecha_fin DESC
   LIMIT p_limite OFFSET p_offset;
 END$$
 

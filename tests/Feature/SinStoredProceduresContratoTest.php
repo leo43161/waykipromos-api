@@ -91,9 +91,11 @@ final class SinStoredProceduresContratoTest extends TestCase
 
         // Token de otra app -> 401 TOKEN_GOOGLE_INVALIDO
         $service->fakePayload = (string) json_encode([
-            'sub'   => 'sub_123',
-            'email' => 'turista@test.com',
-            'aud'   => 'otro-client-id.apps.googleusercontent.com',
+            'sub'            => 'sub_123',
+            'iss'            => 'https://accounts.google.com',
+            'email'          => 'turista@test.com',
+            'email_verified' => 'true',
+            'aud'            => 'otro-client-id.apps.googleusercontent.com',
         ]);
 
         try {
@@ -106,10 +108,12 @@ final class SinStoredProceduresContratoTest extends TestCase
 
         // Token con aud de Wayki Promo -> OK
         $service->fakePayload = (string) json_encode([
-            'sub'        => 'sub_123',
-            'email'      => 'turista@test.com',
-            'given_name' => 'Ana',
-            'aud'        => '57217166408-client-wayki.apps.googleusercontent.com',
+            'sub'            => 'sub_123',
+            'iss'            => 'https://accounts.google.com',
+            'email'          => 'turista@test.com',
+            'email_verified' => 'true',
+            'given_name'     => 'Ana',
+            'aud'            => '57217166408-client-wayki.apps.googleusercontent.com',
         ]);
         $claims = $service->verifyIdToken('valid-token');
         $this->assertSame('sub_123', $claims['sub']);
@@ -221,7 +225,18 @@ final class SinStoredProceduresContratoTest extends TestCase
             'motivo' => '',
         ], ['authorization' => "Bearer {$adminToken}"]));
 
-        // 7. Encargado crea y publica promoción (y seteamos imagen vía LocalStore porque promociones no tiene columna imagen_url)
+        // 7. Encargado NO puede publicar directo (403 ROL_NO_AUTORIZADO); crea BORRADOR, cierra a PENDIENTE y el Ente aprueba a PUBLICADA
+        $resPromoProhibida = $this->pipeline->handle(Request::create('POST', '/v1/panel/promociones', [], [
+            'titulo'        => 'Intento publicar directo',
+            'modalidad_id'  => 1,
+            'fecha_desde'   => date('Y-m-d', strtotime('-1 day')),
+            'fecha_hasta'   => date('Y-m-d', strtotime('+10 days')),
+            'cupos_totales' => 5,
+            'estado'        => 'PUBLICADA',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(403, $resPromoProhibida->getStatusCode());
+        $this->assertSame('ROL_NO_AUTORIZADO', json_decode($resPromoProhibida->getBody(), true)['error']['codigo']);
+
         $resPromo = $this->pipeline->handle(Request::create('POST', '/v1/panel/promociones', [], [
             'titulo'        => '2x1 en Empanadas Tucumanas',
             'descripcion'   => 'Válido en salón todos los días',
@@ -229,11 +244,46 @@ final class SinStoredProceduresContratoTest extends TestCase
             'fecha_desde'   => date('Y-m-d', strtotime('-1 day')),
             'fecha_hasta'   => date('Y-m-d', strtotime('+10 days')),
             'cupos_totales' => 5,
-            'estado'        => 'PUBLICADA',
         ], ['authorization' => "Bearer {$encToken}"]));
         $this->assertSame(201, $resPromo->getStatusCode());
-        $promoId = (int) json_decode($resPromo->getBody(), true)['data']['id'];
+        $promoCreada = json_decode($resPromo->getBody(), true)['data'];
+        $this->assertSame('BORRADOR', $promoCreada['estado']);
+        $promoId = (int) $promoCreada['id'];
         LocalStore::setPromocionImagen($promoId, "promociones/{$promoId}-abc12345.webp");
+
+        // Encargado cierra el borrador pasándolo a PENDIENTE
+        $resPend = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PENDIENTE',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(200, $resPend->getStatusCode());
+        $this->assertSame('PENDIENTE', json_decode($resPend->getBody(), true)['data']['estado']);
+
+        // Encargado intenta publicar desde PENDIENTE -> 403 ROL_NO_AUTORIZADO
+        $resEncPub = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PUBLICADA',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(403, $resEncPub->getStatusCode());
+        $this->assertSame('ROL_NO_AUTORIZADO', json_decode($resEncPub->getBody(), true)['error']['codigo']);
+
+        // Ente puede devolver a BORRADOR con motivo y el encargado volver a enviar a PENDIENTE
+        $resDev = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'BORRADOR',
+            'motivo' => 'Agregar horario exacto en la descripción',
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $this->assertSame(200, $resDev->getStatusCode());
+        $this->assertSame('BORRADOR', json_decode($resDev->getBody(), true)['data']['estado']);
+
+        $resRePend = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PENDIENTE',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(200, $resRePend->getStatusCode());
+
+        // Ente aprueba y publica la promoción PENDIENTE
+        $resPub = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PUBLICADA',
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $this->assertSame(200, $resPub->getStatusCode());
+        $this->assertSame('PUBLICADA', json_decode($resPub->getBody(), true)['data']['estado']);
 
         // 8. Catálogo público (sin token) devuelve la promoción con su imagen_url completa
         $resCat = $this->pipeline->handle(Request::create('GET', '/v1/promociones'));
@@ -373,6 +423,112 @@ final class SinStoredProceduresContratoTest extends TestCase
 
         $_ENV['CORS_ALLOWED_ORIGINS'] = '';
         putenv('CORS_ALLOWED_ORIGINS=');
+    }
+
+    public function testEncargadoEditaOPausaPublicadaYRequiereNuevaAprobacionDelEnte(): void
+    {
+        $jwt = new JwtService();
+        $adminToken = $jwt->encode([
+            'sub'         => 'usr_1',
+            'usuario_id'  => 1,
+            'usuario'     => 'admin',
+            'nombre'      => 'Admin Ente',
+            'rol'         => 'admin_ente',
+            'comercio_id' => null,
+            'iat'         => time(),
+            'exp'         => time() + 3600,
+        ], $this->secret);
+
+        // Alta de comercio y encargado
+        $resCom = $this->pipeline->handle(Request::create('POST', '/v1/panel/comercios', [], [
+            'nombre'       => 'Bodegón Norte',
+            'cuit'         => '30712345678',
+            'categoria_id' => 2,
+            'direccion'    => 'Av. Aconquija 100',
+            'localidad_id' => 1,
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $comercioId = (int) json_decode($resCom->getBody(), true)['data']['id'];
+
+        $resUsr = $this->pipeline->handle(Request::create('POST', '/v1/panel/usuarios', [], [
+            'usuario'     => 'enc_bodegon',
+            'nombre'      => 'Encargado Bodegón',
+            'rol'         => 'encargado',
+            'comercio_id' => $comercioId,
+            'password'    => 'ClaveSegura123',
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $encId = (int) json_decode($resUsr->getBody(), true)['data']['id'];
+
+        $encToken = $jwt->encode([
+            'sub'         => 'usr_' . $encId,
+            'usuario_id'  => $encId,
+            'usuario'     => 'enc_bodegon',
+            'nombre'      => 'Encargado Bodegón',
+            'rol'         => 'encargado',
+            'comercio_id' => $comercioId,
+            'iat'         => time(),
+            'exp'         => time() + 3600,
+        ], $this->secret);
+
+        // Encargado crea directamente en PENDIENTE y el Ente la publica
+        $resCreate = $this->pipeline->handle(Request::create('POST', '/v1/panel/promociones', [], [
+            'titulo'        => 'Menú Regional 20% OFF',
+            'modalidad_id'  => 3,
+            'fecha_desde'   => date('Y-m-d', strtotime('-1 day')),
+            'fecha_hasta'   => date('Y-m-d', strtotime('+10 days')),
+            'cupos_totales' => 20,
+            'estado'        => 'PENDIENTE',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(201, $resCreate->getStatusCode());
+        $promoData = json_decode($resCreate->getBody(), true)['data'];
+        $this->assertSame('PENDIENTE', $promoData['estado']);
+        $promoId = (int) $promoData['id'];
+
+        $resPub = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PUBLICADA',
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $this->assertSame(200, $resPub->getStatusCode());
+        $this->assertSame('PUBLICADA', json_decode($resPub->getBody(), true)['data']['estado']);
+
+        // Encargado edita la promoción PUBLICADA -> vuelve automáticamente a PENDIENTE y sale del catálogo público
+        $resEdit = $this->pipeline->handle(Request::create('PUT', "/v1/panel/promociones/{$promoId}", [], [
+            'titulo' => 'Menú Regional 25% OFF Actualizado',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(200, $resEdit->getStatusCode());
+        $this->assertSame('PENDIENTE', json_decode($resEdit->getBody(), true)['data']['estado']);
+
+        $resCat = $this->pipeline->handle(Request::create('GET', '/v1/promociones'));
+        $this->assertCount(0, json_decode($resCat->getBody(), true)['data']);
+
+        // Ente vuelve a aprobarla -> PUBLICADA
+        $resRePub = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PUBLICADA',
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $this->assertSame(200, $resRePub->getStatusCode());
+
+        // Encargado pausa -> PAUSADA; no puede reactivar directo (403); sí puede enviar a PENDIENTE y el Ente publica
+        $resPausa = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PAUSADA',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(200, $resPausa->getStatusCode());
+        $this->assertSame('PAUSADA', json_decode($resPausa->getBody(), true)['data']['estado']);
+
+        $resReactFail = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PUBLICADA',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(403, $resReactFail->getStatusCode());
+        $this->assertSame('ROL_NO_AUTORIZADO', json_decode($resReactFail->getBody(), true)['error']['codigo']);
+
+        $resPausaPend = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PENDIENTE',
+        ], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(200, $resPausaPend->getStatusCode());
+        $this->assertSame('PENDIENTE', json_decode($resPausaPend->getBody(), true)['data']['estado']);
+
+        $resFinalPub = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
+            'estado' => 'PUBLICADA',
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $this->assertSame(200, $resFinalPub->getStatusCode());
+        $this->assertSame('PUBLICADA', json_decode($resFinalPub->getBody(), true)['data']['estado']);
     }
 
     private function crearEsquemaBaseSinSp(): void

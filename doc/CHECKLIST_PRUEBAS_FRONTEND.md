@@ -110,9 +110,9 @@ Guía de verificación y homologación técnica actualizada al **Contrato v1** (
 
 ### 2.3 Gestión Comercial (Rol: `encargado` / `admin_ente`)
 - [ ] **TC-GES-01: Resumen de Indicadores (Dashboard)** — `GET /panel/resumen`
-- [ ] **TC-GES-02: Crear Promoción** — `POST /panel/promociones` → HTTP `201` (en `BORRADOR` o `PUBLICADA`).
-- [ ] **TC-GES-03: Editar Promoción** — `PUT /panel/promociones/{id}` → HTTP `200`.
-- [ ] **TC-GES-04: Cambiar Estado** — `PATCH /panel/promociones/{id}/estado` con `{ "estado": "PUBLICADA" | "PAUSADA" | "FINALIZADA" | "BAJA" }`.
+- [ ] **TC-GES-02: Crear Promoción** — `POST /panel/promociones` → HTTP `201` (como `encargado`: `BORRADOR` o `PENDIENTE`; intentar `PUBLICADA` devuelve `403 ROL_NO_AUTORIZADO`).
+- [ ] **TC-GES-03: Editar Promoción** — `PUT /panel/promociones/{id}` → HTTP `200` (si el `encargado` edita una `PUBLICADA`, vuelve automáticamente a `PENDIENTE`).
+- [ ] **TC-GES-04: Cambiar Estado y Aprobación** — `PATCH /panel/promociones/{id}/estado`: `encargado` cierra borrador con `BORRADOR` → `PENDIENTE` (no puede publicar: `403 ROL_NO_AUTORIZADO`); el Ente aprueba `PENDIENTE` → `PUBLICADA` o devuelve a `BORRADOR` con `motivo`.
 - [ ] **TC-GES-05: Foto de Promoción** — `POST /panel/promociones/{id}/imagen` (multipart `imagen`) y `DELETE /panel/promociones/{id}/imagen`.
 - [ ] **TC-GES-06: Gestión de Equipo** — `GET /panel/usuarios`, `POST /panel/usuarios` (HTTP `201`, devuelve `password_temporal` si no se envía `password`), `PUT /panel/usuarios/{id}`, `PATCH /panel/usuarios/{id}/estado`, `POST /panel/usuarios/{id}/password`.
 

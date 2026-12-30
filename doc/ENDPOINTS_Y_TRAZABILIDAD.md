@@ -109,9 +109,9 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 | :---: | :--- | :--- | :--- |
 | `GET` | `/panel/promociones` | `PromocionesPanelController@listar` | Query: `comercio_id`, `estado`, `categoria_id`, `q`, `pagina`, `limite`. Sin `estado` omite `BAJA`. |
 | `GET` | `/panel/promociones/:id` | `PromocionesPanelController@ver` | Ficha completa con `emitidos`, `canjeados`, `modalidad`, `creado_por`. |
-| `POST` | `/panel/promociones` | `PromocionesPanelController@crear` | Body: `{ comercio_id?, titulo, descripcion?, condiciones?, modalidad_id, modalidad_personalizada?, fecha_desde, fecha_hasta, dias_validos?, horario?: { desde, hasta }, cupos_totales, categoria_id?, destacada?, estado? }`. |
-| `PUT` | `/panel/promociones/:id` | `PromocionesPanelController@editar` | Edita oferta (rechaza si `FINALIZADA`/`BAJA` con `409 PROMOCION_CERRADA` o si `cupos_totales < emitidos`). |
-| `PATCH` | `/panel/promociones/:id/estado` | `PromocionesPanelController@cambiarEstado` | Body: `{ estado, motivo? }`. Estados válidos: `BORRADOR`, `PUBLICADA`, `PAUSADA`, `FINALIZADA`, `BAJA`. |
+| `POST` | `/panel/promociones` | `PromocionesPanelController@crear` | Body: `{ comercio_id?, titulo, descripcion?, condiciones?, modalidad_id, modalidad_personalizada?, fecha_desde, fecha_hasta, dias_validos?, horario?: { desde, hasta }, cupos_totales, categoria_id?, destacada?, estado? }`. El `encargado` solo puede crear en `BORRADOR` (default) o `PENDIENTE`; intentar `PUBLICADA` devuelve `403 ROL_NO_AUTORIZADO`. |
+| `PUT` | `/panel/promociones/:id` | `PromocionesPanelController@editar` | Edita oferta (rechaza si `FINALIZADA`/`BAJA` con `409 PROMOCION_CERRADA` o si `cupos_totales < emitidos`). Si un `encargado` edita una promo `PUBLICADA`, pasa automáticamente a `PENDIENTE` para nueva aprobación del Ente. |
+| `PATCH` | `/panel/promociones/:id/estado` | `PromocionesPanelController@cambiarEstado` | Body: `{ estado, motivo? }`. Estados válidos: `BORRADOR`, `PENDIENTE`, `PUBLICADA`, `PAUSADA`, `FINALIZADA`, `BAJA`. Transiciones: `BORRADOR` → `PENDIENTE`/`PUBLICADA`/`BAJA`, `PENDIENTE` → `PUBLICADA`/`BORRADOR`/`BAJA`, `PAUSADA` → `PENDIENTE`/`PUBLICADA`/`FINALIZADA`/`BAJA`. **Solo el Ente (`admin_ente`/`superadmin`) puede pasar a `PUBLICADA`** (`403 ROL_NO_AUTORIZADO` para `encargado`). |
 | `POST` | `/panel/promociones/:id/imagen` | `ImagenesController@subirPromocion` | Multipart campo `imagen` (JPG/PNG/WebP, máx. 2 MB, redimensionada a WebP ≤ 1200 px). Devuelve `{ imagen_url }`. |
 | `DELETE` | `/panel/promociones/:id/imagen` | `ImagenesController@borrarPromocion` | Elimina imagen y devuelve `{ imagen_url: null }`. |
 
@@ -178,4 +178,4 @@ Especificación oficial y actualizada de los **46 endpoints canónicos** de la A
 - [SpSignaturesContractTest.php](../tests/Unit/SpSignaturesContractTest.php) (valida estáticamente todas las llamadas contra los 127 SPs reales de `huakipromo`)
 - [OutParametersResponseTest.php](../tests/Unit/OutParametersResponseTest.php) (`callWithOuts`, `p_id_generado` y alias `p_*`)
 - [TuristaControllerTest.php](../tests/Unit/TuristaControllerTest.php) (`DELETE /v1/turista/cuenta` vía `sp_turistas_eliminar`)
-- Ejecución: `./vendor/bin/phpunit` (`52` tests, `666` aserciones).
+- Ejecución: `./vendor/bin/phpunit` (suite completa en verde).
