@@ -199,6 +199,10 @@ final class PromocionesPanelController
         if (in_array($actual['estado'], ['FINALIZADA', 'BAJA'], true)) {
             throw new ConflictException('Una promoción finalizada o dada de baja no se puede editar.', 'PROMOCION_CERRADA');
         }
+        // Lo que el Ente está revisando no puede cambiar mientras lo lee: el encargado primero la vuelve a BORRADOR.
+        if ($actual['estado'] === 'PENDIENTE' && !Acceso::esEnte($user)) {
+            throw new ConflictException('El Ente la está revisando. Para cambiarla, primero volvela a borrador.', 'PROMOCION_EN_REVISION');
+        }
 
         $b = $request->getParsedBody();
         $d = $this->datos($b, $actual, $user);

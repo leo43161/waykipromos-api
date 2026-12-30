@@ -4,6 +4,15 @@ Registro de sesiones de trabajo. Lo más nuevo arriba. Formato: fecha, qué se h
 
 ---
 
+## 2026-12-30 (2) — El encargado no cambia lo que el Ente está revisando
+
+**Hecho** (ajuste del equipo de front, a pedido de Leonardo)
+- `PUT /v1/panel/promociones/:id`: si está `PENDIENTE` y edita un `encargado` → `409 PROMOCION_EN_REVISION` (primero la vuelve a `BORRADOR`). El Ente sí puede.
+- `POST/DELETE /v1/panel/promociones/:id/imagen`: el `encargado` no toca la foto si está `PENDIENTE` o `PUBLICADA` (antes la foto de una publicada cambiaba sin aprobación).
+- Para el Ente y el superadmin no cambia nada. Tests en `SinStoredProceduresContratoTest`; `openapi.yaml` y `ENDPOINTS_Y_TRAZABILIDAD.md` al día.
+
+---
+
 ## 2026-12-30 — Moderación de promociones (`BORRADOR` → `PENDIENTE` → `PUBLICADA` exclusivo Ente)
 
 **Hecho**

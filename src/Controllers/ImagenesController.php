@@ -11,6 +11,7 @@ use App\Database\Database;
 use App\Database\SchemaInspector;
 use App\Database\SpCrudAdapter;
 use App\Database\StoredProcedureCaller;
+use App\Domain\Exceptions\ConflictException;
 use App\Domain\Exceptions\ValidationException;
 use App\Support\Acceso;
 use App\Support\Actividad;
@@ -31,7 +32,7 @@ final class ImagenesController
 
     public function subirPromocion(Request $request, array $params): Response
     {
-        $promo = $this->promocion($request, (int) ($params['id'] ?? 0));
+        $promo = $this->promocionConFotoEditable($request, (int) ($params['id'] ?? 0));
         $promoId = (int) $promo['promocion_id'];
         $archivo = $this->guardar($_FILES['imagen'] ?? null, 'promociones', $promoId);
         $this->guardarReferenciaPromocion($promoId, $archivo);
@@ -52,7 +53,7 @@ final class ImagenesController
 
     public function borrarPromocion(Request $request, array $params): Response
     {
-        $promo = $this->promocion($request, (int) ($params['id'] ?? 0));
+        $promo = $this->promocionConFotoEditable($request, (int) ($params['id'] ?? 0));
         $this->guardarReferenciaPromocion((int) $promo['promocion_id'], null);
         $this->borrarArchivo($promo['imagen_url'] ?? null);
         return Response::ok(['imagen_url' => null]);
@@ -137,6 +138,21 @@ final class ImagenesController
         }
 
         return Acceso::delComercio($user, $fila, 'No existe esa promoción.');
+    }
+
+    /** La foto es parte de lo que aprueba el Ente: el encargado no la cambia en una promoción enviada o publicada. */
+    private function promocionConFotoEditable(Request $request, int $id): array
+    {
+        $promo = $this->promocion($request, $id);
+        if (!Acceso::esEnte($request->getAttribute('user') ?? []) && in_array($promo['estado'], ['PENDIENTE', 'PUBLICADA'], true)) {
+            throw new ConflictException(
+                $promo['estado'] === 'PENDIENTE'
+                    ? 'El Ente la está revisando. Para cambiar la foto, primero volvela a borrador.'
+                    : 'Está publicada. Para cambiar la foto, editala: vuelve a revisión del Ente.',
+                'PROMOCION_EN_REVISION'
+            );
+        }
+        return $promo;
     }
 
     private function comercio(Request $request, int $id): array

@@ -258,6 +258,18 @@ final class SinStoredProceduresContratoTest extends TestCase
         $this->assertSame(200, $resPend->getStatusCode());
         $this->assertSame('PENDIENTE', json_decode($resPend->getBody(), true)['data']['estado']);
 
+        // Mientras está PENDIENTE el encargado no la edita ni le toca la foto (409); el Ente sí la edita y sigue PENDIENTE
+        foreach ([['PUT', "/v1/panel/promociones/{$promoId}", ['titulo' => 'Cambio a escondidas']], ['DELETE', "/v1/panel/promociones/{$promoId}/imagen", []]] as [$metodo, $ruta, $cuerpo]) {
+            $resBloq = $this->pipeline->handle(Request::create($metodo, $ruta, [], $cuerpo, ['authorization' => "Bearer {$encToken}"]));
+            $this->assertSame(409, $resBloq->getStatusCode());
+            $this->assertSame('PROMOCION_EN_REVISION', json_decode($resBloq->getBody(), true)['error']['codigo']);
+        }
+        $resEditEnte = $this->pipeline->handle(Request::create('PUT', "/v1/panel/promociones/{$promoId}", [], [
+            'condiciones' => 'No acumulable',
+        ], ['authorization' => "Bearer {$adminToken}"]));
+        $this->assertSame(200, $resEditEnte->getStatusCode());
+        $this->assertSame('PENDIENTE', json_decode($resEditEnte->getBody(), true)['data']['estado']);
+
         // Encargado intenta publicar desde PENDIENTE -> 403 ROL_NO_AUTORIZADO
         $resEncPub = $this->pipeline->handle(Request::create('PATCH', "/v1/panel/promociones/{$promoId}/estado", [], [
             'estado' => 'PUBLICADA',
@@ -488,6 +500,10 @@ final class SinStoredProceduresContratoTest extends TestCase
         ], ['authorization' => "Bearer {$adminToken}"]));
         $this->assertSame(200, $resPub->getStatusCode());
         $this->assertSame('PUBLICADA', json_decode($resPub->getBody(), true)['data']['estado']);
+
+        // La foto de una PUBLICADA tampoco la cambia sin revisión
+        $resFoto = $this->pipeline->handle(Request::create('DELETE', "/v1/panel/promociones/{$promoId}/imagen", [], [], ['authorization' => "Bearer {$encToken}"]));
+        $this->assertSame(409, $resFoto->getStatusCode());
 
         // Encargado edita la promoción PUBLICADA -> vuelve automáticamente a PENDIENTE y sale del catálogo público
         $resEdit = $this->pipeline->handle(Request::create('PUT', "/v1/panel/promociones/{$promoId}", [], [

@@ -782,7 +782,7 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: Promoción cerrada (`PROMOCION_CERRADA`)
+          description: Promoción cerrada (`PROMOCION_CERRADA`) o `PENDIENTE` y la edita un `encargado` (`PROMOCION_EN_REVISION`; primero la vuelve a `BORRADOR`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -834,7 +834,7 @@ paths:
     post:
       tags: [Panel · Promociones]
       summary: Subir o reemplazar imagen de promoción
-      description: Convierte a WebP (ancho máx. 1200 px, peso máx. 2 MB). Formatos aceptados JPG, PNG, WebP.
+      description: Convierte a WebP (ancho máx. 1200 px, peso máx. 2 MB). Formatos aceptados JPG, PNG, WebP. Un `encargado` no puede cambiarla ni borrarla si está `PENDIENTE` o `PUBLICADA` (`409 PROMOCION_EN_REVISION`).
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/IdPath'
