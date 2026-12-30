@@ -72,7 +72,7 @@ $r->get('/panel/ejemplo', [EjemploController::class, 'listar'], $gestion);
 ```bash
 ./vendor/bin/phpunit --display-deprecations --display-warnings
 ```
-- Ejecuta las **52 pruebas (`666` aserciones)** incluyendo:
+- Ejecuta la suite completa de PHPUnit, incluyendo:
   - [ContratoApiTest.php](../tests/Feature/ContratoApiTest.php)
   - [SinStoredProceduresContratoTest.php](../tests/Feature/SinStoredProceduresContratoTest.php) (flujo integral en SQLite)
   - [SpCrudAdapterTest.php](../tests/Unit/SpCrudAdapterTest.php) (operación exclusiva sobre los 127 SPs CRUD)

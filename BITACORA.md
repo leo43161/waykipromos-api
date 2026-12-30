@@ -12,7 +12,8 @@ Registro de sesiones de trabajo. Lo más nuevo arriba. Formato: fecha, qué se h
   - **Publicación exclusiva del Ente (`admin_ente` / `superadmin`):** si un `encargado` intenta crear una promoción en `PUBLICADA` (`POST /v1/panel/promociones`) o pasarla a `PUBLICADA` (`PATCH /v1/panel/promociones/:id/estado` desde `BORRADOR`, `PENDIENTE` o `PAUSADA`), responde `403 ROL_NO_AUTORIZADO`.
   - **Re-aprobación al editar:** si un `encargado` edita una promoción `PUBLICADA` (`PUT /v1/panel/promociones/:id`), pasa automáticamente a `PENDIENTE` (sale del catálogo público hasta nueva aprobación del Ente).
   - **Priorización en listados:** `PENDIENTE` se ordena primero en `GET /v1/panel/promociones`.
-- **Testing y documentación coordinada:** actualizados `tests/Feature/SinStoredProceduresContratoTest.php`, `doc/openapi.yaml`, `doc/ENDPOINTS_Y_TRAZABILIDAD.md`, `doc/CHECKLIST_PRUEBAS_FRONTEND.md`, `doc/GUIA_PRUEBAS_MANUALES_CURL.md`, `database/propuesta_contrato_api.sql`, `README.md` y `BITACORA.md`.
+- **Testing y documentación coordinada:** actualizados `tests/Feature/SinStoredProceduresContratoTest.php`, `doc/openapi.yaml`, `doc/ENDPOINTS_Y_TRAZABILIDAD.md`, `doc/GUIA_PRUEBAS_MANUALES_CURL.md`, `doc/AUTENTICACION_Y_JWT.md`, `doc/ARQUITECTURA.md`, `doc/MATRIZ_SP_EXISTENTES_HUAKIPROMO.md`, `doc/README.md`, `database/propuesta_contrato_api.sql`, `README.md`, `CLAUDE.md` y `BITACORA.md`.
+- **Depuración de documentación:** eliminados archivos obsoletos/redundantes (`doc/PENDIENTES_SIN_SQL.md`, `doc/AUDITORIA_Y_RESILIENCIA.md`, `doc/CHECKLIST_PRUEBAS_FRONTEND.md`), consolidando factores de producción en `doc/ARQUITECTURA.md`.
 
 ---
 

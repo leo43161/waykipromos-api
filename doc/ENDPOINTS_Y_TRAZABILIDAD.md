@@ -1,6 +1,6 @@
 # Catálogo de Endpoints y Matriz de Trazabilidad · API WaykiPromos v1
 
-Especificación oficial y actualizada de los **46 endpoints canónicos** de la API WaykiPromos v1 (commit `2fec324`), sus contratos reales de entrada/salida, roles RBAC, controladores en `src/Controllers/` y resolución de datos sobre `huakipromo` (`GRANT EXECUTE` sobre los 127 SPs instalados + `LocalStore`).
+Especificación oficial y actualizada de los **46 endpoints canónicos** de la API WaykiPromos v1, sus contratos reales de entrada/salida, roles RBAC, controladores en `src/Controllers/` y resolución de datos sobre `huakipromo` (`GRANT EXECUTE` sobre los 127 SPs instalados + `LocalStore`).
 
 ---
 

@@ -7,4 +7,4 @@ Leé también `README.md` y `doc/ENDPOINTS_Y_TRAZABILIDAD.md` (contrato v1 de 46
 - **Entorno:** `.env` fuera de `public_html` (`/home/CUENTA/.env.waykipromo`, ignorado en git). En producción configurar `UPLOADS_DIR`, `UPLOADS_URL`, `GOOGLE_CLIENT_ID`, `APP_ENV=production`, `APP_DEBUG=false`, `CORS_ALLOWED_ORIGINS`. En local `composer start` (`http://127.0.0.1:3001`).
 - **Base de datos (`huakipromo`):** `huakiuser` tiene únicamente `GRANT EXECUTE` sobre **127 SPs CRUD instalados** (sin `SELECT`/`INSERT`/`UPDATE` directo sobre tablas). La API opera vía `SchemaInspector` + `SpCrudAdapter` + `LocalStore` (`storage/`), y adoptará automáticamente SPs del contrato si se instalan en el futuro.
 - **Seguridad:** validación de `aud === GOOGLE_CLIENT_ID` (`401 TOKEN_GOOGLE_INVALIDO`), `RoleMiddleware` en vivo (fail-closed), rate-limit de login, rutas legacy retiradas (`/admin/*`, `/comercio/*` → `404`), y canje/emisión atómicos con `LocalStore::withLock()`.
-- **Pruebas:** `./vendor/bin/phpunit` (`37` tests, `325` aserciones, `0` deprecaciones en PHP 8.5).
+- **Pruebas:** `./vendor/bin/phpunit` (suite completa en verde, `0` deprecaciones en PHP 8.5).

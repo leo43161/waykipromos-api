@@ -88,3 +88,15 @@ En producción (`APP_DEBUG=false`), los errores fatales de PHP o de inicializaci
 - **`Router` (`src/Core/Router/Router.php`):** grupos prefijados (`/v1`, `/api/v1`), middlewares por ruta y extracción de parámetros dinámicos (`:id`, `:codigo`, `:recurso`).
 - **Seguridad de rutas:** los controladores y archivos de rutas legacy (`AdminRoutes`, `ComercioRoutes`, `TuristaRoutes`, `AdminController`, `ComercioPromocionesController`, `CuponesController`, `EncuestasController`, `OfertasController`) fueron eliminados por carecer de `RoleMiddleware` y mantener firmas SP obsoletas.
 - **Parámetros `OUT`:** [StoredProcedureCaller.php](../src/Database/StoredProcedureCaller.php) provee `callWithOuts()` (y `callWithOut()`) con drenaje seguro de múltiples rowsets antes de consultar `@p_id_generado` y cualquier `OUT` adicional.
+
+---
+
+## 5. Resiliencia y Factores a Monitorear en Producción
+
+| Factor | Contexto | Mitigación |
+| :--- | :--- | :--- |
+| **Límite `max_user_connections` en cPanel** | Hosting compartido limita conexiones simultáneas por usuario MySQL. | Conexión lazy a PDO, caché HTTP de 1 h en catálogos (`Cache-Control: public, max-age=3600`) y captura de errores MySQL `1203`/`1040` devolviendo `503` con `Retry-After: 3`. |
+| **Concurrencia en cupones y canjes** | Evitar doble canje o stock negativo en peticiones simultáneas. | `LocalStore::withLock()` serializa emisión y confirmación con `flock()`. |
+| **Agregación en memoria (`SpCrudAdapter`)** | Los 127 SPs CRUD no incluyen reportes agregados ni paginación SQL. | Óptimo para volumen inicial/medio; si escala a decenas de miles de registros, instalar `sp_reportes`, `sp_promociones_catalogo` y `sp_canjes_listar` (`SchemaInspector` los adopta sin cambios PHP). |
+| **Persistencia en `storage/` (`LocalStore`)** | `login_intentos`, `actividad`, metadata de usuarios e índices de media viven en disco. | Mantener permisos de escritura en `storage/` y `UPLOADS_DIR`, y no borrar `storage/` en deploys. |
+| **Latencia saliente a Google OAuth** | `GoogleAuthService` consulta `oauth2.googleapis.com/tokeninfo` (timeout 5 s). | Solo ocurre en el login inicial; durante los 30 días siguientes el JWT se valida localmente sin red externa. |

@@ -31,12 +31,14 @@ waykipromos-api/
 ├── bin/
 │   └── test-procedures.php           # Smoke test CLI de SPs en huakipromo
 ├── doc/                              # Documentación técnica y contrato v1
+│   ├── README.md                     # Índice de documentación
+│   ├── openapi.yaml                  # Especificación OpenAPI 3.0.3 (/openapi.yaml y /docs)
 │   ├── ENDPOINTS_Y_TRAZABILIDAD.md   # Especificación de los 46 endpoints canónicos
-│   ├── PENDIENTES_SIN_SQL.md         # Estado operativo real con los 127 SPs instalados
 │   ├── MATRIZ_SP_EXISTENTES_HUAKIPROMO.md
 │   ├── AUTENTICACION_Y_JWT.md
 │   ├── ARQUITECTURA.md
-│   └── GUIA_PRUEBAS_MANUALES_CURL.md
+│   ├── GUIA_PRUEBAS_MANUALES_CURL.md
+│   └── GUIA_DESARROLLO.md
 ├── public/
 │   ├── .htaccess                     # Enrutamiento Apache y cabeceras
 │   ├── index.php                     # Punto de entrada HTTP, .env y pipeline
@@ -61,7 +63,7 @@ waykipromos-api/
 │   ├── Services/                     # GoogleAuthService y JwtService (HS256)
 │   └── Support/                      # Acceso, Actividad, Codigo, Formato, LocalStore
 ├── storage/                          # Runtime local (cache, logs, security, data, locks)
-├── tests/                            # Suite PHPUnit (52 tests, 666 aserciones)
+├── tests/                            # Suite PHPUnit (contrato, SPs y flujo integral)
 ├── .env.example
 ├── composer.json
 └── phpunit.xml

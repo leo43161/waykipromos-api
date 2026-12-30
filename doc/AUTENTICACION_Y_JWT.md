@@ -54,7 +54,7 @@ Se ejecuta en todas las rutas protegidas de [ContratoRoutes.php](../src/Routes/C
 | Sesión, cambio de clave y resumen (`/panel/sesion`, `/password`, `/resumen`) | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Validar y confirmar canjes (`/panel/canjes/validar`, `POST /panel/canjes`) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
 | Historial y CSV de canjes (`GET /panel/canjes`, `/panel/exportar/canjes`) | ❌ | ❌ | ✅ *(propios)* | ✅ *(comercio)* | ✅ *(todos)* | ✅ |
-| Promociones, imágenes, logo y editar comercio propio | ❌ | ❌ | ❌ | ✅ *(comercio)* | ✅ *(todos)* | ✅ |
+| Promociones, imágenes, logo y editar comercio propio | ❌ | ❌ | ❌ | ✅ *(comercio; sin publicar)* | ✅ *(todos; publica)* | ✅ |
 | Equipo de usuarios (`/panel/usuarios*`) | ❌ | ❌ | ❌ | ✅ *(empleados)* | ✅ *(encargados/emp.)* | ✅ *(todos)* |
 | Alta/listado/estado de comercios, visitantes y reportes | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Actividad (`/panel/actividad`) | ❌ | ❌ | ❌ | ✅ *(comercio)* | ✅ *(todos)* | ✅ |

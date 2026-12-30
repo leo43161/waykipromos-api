@@ -1,6 +1,6 @@
 # Guía de Pruebas Manuales con cURL · API WaykiPromos (v1)
 
-Comandos `curl` alineados al **Contrato v1** (`2fec324`) para validar de punta a punta cada flujo contra la API local (`http://127.0.0.1:3001/v1`) o producción (`https://tucumanturismo.gob.ar/waykipromo/api/v1`).
+Comandos `curl` alineados al **Contrato v1** para validar de punta a punta cada flujo contra la API local (`http://127.0.0.1:3001/v1`) o producción (`https://tucumanturismo.gob.ar/waykipromo/api/v1`).
 
 ---
 

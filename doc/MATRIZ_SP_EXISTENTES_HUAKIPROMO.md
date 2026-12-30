@@ -2,7 +2,7 @@
 
 **Base de datos en producción:** `huakipromo` (MariaDB `10.11.19`)  
 **Permisos verificados:** `GRANT EXECUTE ON huakipromo.* TO 'huakiuser'@'%'` (sin `SELECT`/`INSERT`/`UPDATE`/`DELETE` directo sobre tablas)  
-**Estado:** **Implementado y verificado en vivo** en commit `2fec324` mediante [SpCrudAdapter.php](../src/Database/SpCrudAdapter.php) + [LocalStore.php](../src/Support/LocalStore.php).
+**Resolución:** [SchemaInspector.php](../src/Database/SchemaInspector.php) + [SpCrudAdapter.php](../src/Database/SpCrudAdapter.php) + [LocalStore.php](../src/Support/LocalStore.php).
 
 ---
 
@@ -40,7 +40,7 @@
 | `GET /turista/perfil` | `sp_turistas_obtener`, `sp_encuestas_turisticas_obtener(0)`, `sp_cupones_obtener(0)` | 🟢 Implementado y verificado |
 | `DELETE /turista/cuenta` | `sp_turistas_eliminar(p_turistas_id)` | 🟢 Implementado |
 | `GET /turista/encuesta` | `sp_encuestas_turisticas_obtener(0)` + 7 catálogos `sp_*_obtener(0)` | 🟢 Implementado y verificado |
-| `POST /turista/encuesta` | `sp_encuestas_turisticas_crear` / `sp_encuestas_turisticas_actualizar` | 🟢 Implementado *(requiere catálogos poblados)* |
+| `POST /turista/encuesta` | `sp_encuestas_turisticas_crear` / `sp_encuestas_turisticas_actualizar` | 🟢 Implementado |
 | `POST /turista/cupones` | `LocalStore::withLock` + `sp_encuestas_turisticas_obtener(0)` + `sp_promociones_obtener` + `sp_cupones_obtener(0)` + `sp_cupones_crear` + `sp_promociones_actualizar` | 🟢 Implementado |
 | `GET /turista/cupones` y `/:codigo` | `sp_cupones_obtener(0)` + `sp_promociones_obtener(0)` + `sp_canjes_obtener(0)` | 🟢 Implementado y verificado |
 
@@ -55,7 +55,7 @@
 | Endpoint | SPs Instalados Usados | Estado |
 | :--- | :--- | :---: |
 | `GET /panel/promociones` y `/:id` | `sp_promociones_obtener` + maestros + `sp_cupones_obtener(0)` + `LocalStore` | 🟢 Implementado y verificado |
-| `POST /panel/promociones` | `sp_promociones_crear` (17 IN + 1 OUT) | 🟢 Implementado *(requiere categorías/modalidades)* |
+| `POST /panel/promociones` | `sp_promociones_crear` (17 IN + 1 OUT) | 🟢 Implementado |
 | `PUT /panel/promociones/:id` y `PATCH /estado` | `sp_promociones_actualizar` (21 IN) | 🟢 Implementado |
 | `POST/DELETE /panel/promociones/:id/imagen` | GD WebP en `UPLOADS_DIR` + índice en `LocalStore` | 🟢 Implementado |
 
@@ -63,7 +63,7 @@
 | Endpoint | SPs Instalados Usados | Estado |
 | :--- | :--- | :---: |
 | `GET /panel/comercios` y `/:id` | `sp_comercios_obtener` + maestros + métricas vía `sp_promociones_obtener`, `sp_usuarios_obtener`, `sp_cupones_obtener` | 🟢 Implementado y verificado |
-| `POST /panel/comercios` | `sp_comercios_crear` (9 IN con `p_cuit` + 1 OUT) + `sp_comercios_actualizar` (12 IN → `AUTORIZADO`) | 🟢 Implementado *(requiere categorías)* |
+| `POST /panel/comercios` | `sp_comercios_crear` (9 IN con `p_cuit` + 1 OUT) + `sp_comercios_actualizar` (12 IN → `AUTORIZADO`) | 🟢 Implementado |
 | `PUT /panel/comercios/:id` y `PATCH /estado` | `sp_comercios_actualizar` (12 IN; detecta automáticamente `p_cuit` si se agrega al SP) | 🟢 Implementado |
 | `POST/DELETE /panel/comercios/:id/logo` | GD WebP en `UPLOADS_DIR` + índice en `LocalStore` | 🟢 Implementado |
 
